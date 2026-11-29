@@ -220,6 +220,14 @@ spreading about ±0.3 s. The director proposed only 20 of his 57 moments within 
 real keep rate (he'd keep good booms he didn't think of), but A counts his additions, so the ship bar also needs
 recall. Next lever: real reviews through `sauce eval` (corrections feed the director), not more prompt tuning.
 
+Nov 29, after his review of the strongbox run ("barren compared to" his cut): at tau 0.6 sauce placed 22 booms
+and 3 emotes over the 4 edits against his 42 and 15, while A stayed flat at every tau. So tau is now 0.4,
+picked by style distance (§7.3): booms land at his rate (45 vs 42), with the same A. The director prompt now
+asks for his density instead of "precision beats recall… when unsure, skip". Emote rates come from his
+projects only (the render detector finds 4 of 15), 0.32/min in the body. Re-benched with fresh proposals: at
+tau 0.4, 65 placed vs his 57 (booms 49 vs 42, emotes 16 vs 15), loose A 0.130 (was 0.096), recall 0.25 (was
+0.12). `sauce <run>` on one of his finished cuts now holds that video's exemplars out, like the bench.
+
 Built (Nov 27), `refire sauce eval <run_dir> [--project x.prproj]`: reads the saved project read-only (the
 same data as a panel dump, no panel needed) and matches each placement by its `refire:sauce:<id>` clip name.
 Writes `sauce_eval.json`, appends to `run/sauce/eval.jsonl` (ship bar checked there) and to

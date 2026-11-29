@@ -25,7 +25,7 @@ def test_booms_snap_to_the_word_end_with_whispers_padding_clamped():
 
 def test_tau_density_and_no_overlapping_booms():
     ph = {i: phrase(i, 70.0 + 0.5 * i, 70.3 + 0.5 * i) for i in range(4)} | {9: phrase(9, 200, 200.3)}
-    kept, dropped = place.solve([ev(0, conf=0.9), ev(1, conf=0.95), ev(9, conf=0.5)], ph, PROF, place.config())
+    kept, dropped = place.solve([ev(0, conf=0.9), ev(1, conf=0.95), ev(9, conf=0.3)], ph, PROF, place.config())
     assert [e["phrase"] for e in kept] == [1] and {d["why"].split()[0] for d in dropped} == {"another", "confidence"}
     many = {i: phrase(i, 70.0 + 3 * i, 70.3 + 3 * i) for i in range(6)}
     kept, dropped = place.solve([ev(i, conf=0.7) for i in range(6)], many, PROF, place.config({"soft_cap": 99}))

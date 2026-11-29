@@ -19,7 +19,9 @@ from ..learn.prproj import TICKS
 from . import detect, mine
 from .project import VOL_0DB
 
-DEFAULTS = {"tau": 0.6, "density": 1.5, "cold_open": 60.0, "soft_cap": 3, "soft_window": 10.0, "earned": 0.9,
+# tau 0.4 (was 0.6, Nov 29 bench): A is flat 0.09-0.12 at every tau, and 0.4 lands booms at his rate (45 vs his 42
+# over his 4 edits; 0.6 placed 22), the style distance of spec 7.3
+DEFAULTS = {"tau": 0.4, "density": 1.5, "cold_open": 60.0, "soft_cap": 3, "soft_window": 10.0, "earned": 0.9,
             "boom_len": 1.25, "boom_db": -14.0, "min_emote": 0.6, "size": [1920, 1080], "max_emote_h": 700,
             "zoom_len": [2.0, 7.0], "zoom_gap": 0.5}   # Nguy: zooms like his, 2-7 s; >= 0.5 s at 100% between (spec)
 PREFIX = "refire:sauce:"
@@ -368,7 +370,10 @@ def run(run_dir, timeline=None, overrides: dict | None = None, model: str = "cla
     exemplars = [json.loads(x) for x in xp.read_text(encoding="utf-8").splitlines()] if xp.exists() else []
     from . import evaluate, plan
     added, negatives = evaluate.load_corrections()          # his fixes on earlier runs (spec 7.4)
-    exemplars = exemplars + added
+    from ..punch import _own_videos                         # a re-run on his own finished cut can't peek at it
+    mp = run_dir / "ae" / "manifest.json"
+    own = _own_videos(json.loads(mp.read_text(encoding="utf-8"))) if mp.exists() else set()
+    exemplars = [r for r in exemplars if r.get("video") not in own] + added
     data = plan.load(run_dir, timeline, log=log)
     lib = library(prof, exemplars)
     root = run_dir / "sauce"

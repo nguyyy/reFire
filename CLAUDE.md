@@ -50,6 +50,11 @@ ops_sauce.json); `sauce eval <run>` scores his review of it from the saved proje
 (`run/sauce_corrections.jsonl`); `sauce bench` scores sauce on his own finished edits (blind to their examples).
 Track layout since Nov 27: V2 zooms, V3 punch, V4 split, V5 emotes, V6 caption nest, A3 booms.
 
+Punch picks like Nguy since Nov 29 (`picker: spans`, 01-punch.md 5b): one whole-cut call, majority of 3 draws, sees
+his finished edits with his punch layers marked (`run/sauce/punch_examples.json`, rebuilt by `sauce mine`) and
+`game_motion` still/busy tags (he punches when the game half is still; loudness doesn't predict his punches).
+`refire punch bench` scores it on his own finals into `run/sauce/bench/punch.md`; writes `<run>-his-final/` dirs.
+
 `refire auto <vod>` (`auto.py`) = `make` with every input picked: Twitch title/game from
 the chat download, no brief (stream-driven director), duration = median runtime of the
 learned finals, measured stage defaults, base edit (no emotes/sfx/music/cards/zoom),

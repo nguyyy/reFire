@@ -61,6 +61,37 @@ Keep a phrase only if at least one is true: $z_{loud,peak} \ge 1.5$, `lex`, `cap
 - Output JSON per candidate: `category` (`exclamation | reaction | punchline | roast | laughter | rage | dramatic_read | reading | stats | filler | other`), `worthy` 0–1, one-line `reason`.
 - Cache by hash of inputs in `run/<vod_id>/punch_judge.json`. Respect `--local-director`.
 
+### 5b. Span picker (`punch.picker: spans`, default since Nov 29)
+
+Nguy's review (Nov 28: "the adjustment layers aren't even in the right spots") and his 4 finished edits showed
+steps 3–6 can't find his punches: he punches whole bits (6–40 s, setup lines, chat banter, even stat talk on
+the artifact screen), not loud blips. Measured per phrase against his own punch layers: loudness AUC 0.46,
+the step-5 judge 0.53–0.62, loud exclamations punched 4% of the time; a still game screen (menus, artifact
+screens, idle) predicts them at 0.67–0.82. Steps 6 and 8's per-phrase scoring scored 0.03–0.12 time IoU
+against his punches.
+
+So by default one whole-cut call (cached like the judge) replaces steps 4–6:
+- **Examples:** his finished edits (`sauce mine` → `run/sauce/punch_examples.json`): each final video's
+  transcript with his punch layers marked `[PUNCH a-b] … [/PUNCH]`, the video being punched held out.
+- **Game motion** (`refire/game_motion.py`): mean frame difference of the game half of V1 (facecam box
+  masked) at 4 fps; each phrase is tagged `[game still]` / `[game busy]` by the video's own tertiles, in the
+  examples (from his V1 proxies, not the zoomed render) and in the cut.
+- **His habits**, measured from the examples: punch length quartiles, punched share of the first minute,
+  minutes 1–3 and the rest (he front-loads), punch-ins per minute.
+  Also measured: how many of his edits open punched in on the first line (all 4), and punch-ins per minute
+  and median length in the first 3 minutes vs after.
+- The call sees every phrase and returns spans `{first, last}` of phrase ids. `punch.votes` (3) draws are
+  combined by majority per phrase, keeping a split where most draws split. Each span becomes one punch over
+  its usable phrases (a no-face or straddling phrase splits it), then steps 7–9 as usual. No OCR, no
+  threshold, no soft-long split (a picked span is one bit on purpose).
+- `refire punch bench` scores it on his finished edits (his own final V1, blind to that video):
+  `run/sauce/bench/punch.md`. Leave-one-out, three bench runs: mean time IoU 0.25–0.28 (per video 0.10–0.40)
+  vs 0.07 for steps 3–6; counts 8–13 vs his 4–15; coverage 21–31% vs his 11–36%.
+- Ceiling: his style varies per video (strongbox opens on three ~5 s layers, the abyss and tierlist edits on
+  20–40 s ones), so with the video held out the picker learns his average, not that video's quirks.
+
+`picker: phrases` keeps steps 3–6 as written below.
+
 ### 6. Score
 
 $$s = 0.50\,w + 0.20\,\sigma(z_{loud,peak} - 1.5) + 0.15\,\sigma(z_{chat} - 1.5) + 0.15\,\mathbb{1}[\text{lex} \lor \text{caps} \lor \text{laugh}_{\ge 1\text{s}}]$$
@@ -88,6 +119,7 @@ Then:
 - Drop punches shorter than `min_len` (0.5 s), or shorter than `laugh_min_len` (1.0 s) when laughter is the only reason.
 - **No hard max length.** Soft rule: a merged punch longer than `soft_long` (6.0 s) must contain a qualifying phrase at least every 3 s; otherwise split it at the lowest-energy gap and drop the weaker side.
 - **Soft coverage cap:** punched time ≤ 25% of any rolling 60 s window and ≤ 20% of the whole video. Drop lowest scores until both hold. These are first guesses; Nguy tunes by trial and error.
+- **Nov 29, measured on his 4 finished edits:** gaps between his punches go down to 2.6 s, and he punches up to 73% of the first minute and 36% of a whole video, so the defaults are `min_gap` 2.5 s, window cap 80%, total cap 40% (`merge_gap` stays 2.0 s, the no-stacking rule).
 
 ### 9. Pin and scale
 

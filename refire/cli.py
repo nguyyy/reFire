@@ -236,7 +236,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="write {pct,msg,done} JSON here for a GUI progress bar")
 
     pu = sub.add_parser("punch", help="facecam punch-ins on the live Premiere timeline (V2)")
-    pu.add_argument("run_dir", help="the run dir holding ae/manifest.json")
+    pu.add_argument("run_dir", help="the run dir holding ae/manifest.json, or `bench` (score on his finished edits)")
     pu.add_argument("--timeline", default=None,
                     help="timeline.tsv dumped by the panel (default: beside the manifest)")
     pu.add_argument("--dry-run", action="store_true", help="write punch.json + review only, no ops")
@@ -586,6 +586,9 @@ def main(argv: list[str] | None = None) -> None:
         from . import punch
         from .styles import resolve as _resolve_style
         _direction, knobs = _resolve_style(args.style)
+        if args.run_dir == "bench":
+            print(f"Bench: {punch.bench(overrides=knobs.get('punch'), backend=args.director_backend, model=args.claude_model).resolve()}")
+            return
         punch.run(args.run_dir, args.timeline, overrides=knobs.get("punch"),
                   facecam_override=knobs.get("facecam"), backend=args.director_backend,
                   model=args.claude_model, local_model=args.model if args.local_director else None,

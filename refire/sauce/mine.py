@@ -206,7 +206,9 @@ def profile(vids: list[dict]) -> dict:
     body = lambda v: max(0.0, v["duration"] - 60) / 60             # noqa: E731
     rates = {}
     for ty in types:
-        src = [v for v in recent if v["project"]] if ty in ("punch", "zoom", "sfx", "fx") else recent   # detect: booms + emotes only
+        # renders only give detected events: booms (38/42 recall) count, emotes (4/15) don't (Nov 28: 0.18/min
+        # from renders vs 0.39/min in his projects left sauce barren), so emotes rate off projects too
+        src = recent if ty == "boom" else [v for v in recent if v["project"]]
         cold = sum(1 for v in src for e in v["events"] if kind(e) == ty and e["t"] < 60)
         bod = sum(1 for v in src for e in v["events"] if kind(e) == ty and e["t"] >= 60)
         rates[ty] = {"videos": len(src), "cold_open_per_min": round(cold / max(1e-9, len(src)), 3),
@@ -445,6 +447,8 @@ def run(out: Path = OUT, fetch: bool = True, labels: bool = True, log=print) -> 
     (out / "corpus.json").write_text(json.dumps([{k: v[k] for k in ("key", "video", "duration", "title", "channel_id")}
                                                  | {"project": v["project"]["project"] if v["project"] else None}
                                                  for v in vids], indent=1, ensure_ascii=False), encoding="utf-8")
+    from ..punch import his_examples       # the punch picker learns from the same finished projects
+    his_examples(out / "corpus.json", cache, out / "punch_examples.json")
     rep = out / "style_report.md"
     rep.write_text(report(vids, prof, ex, val), encoding="utf-8")
     return rep

@@ -30,6 +30,10 @@ def judge(cands):
     return out
 
 
+# the per-phrase path at the spec's first-guess caps (defaults moved to his measured style + spans, Nov 29)
+SPEC = {"picker": "phrases", "min_gap": 4.0, "coverage_window_max": 0.25, "coverage_total_max": 0.20}
+
+
 def run(words, laughs=(), loud=(), spans=None, face=lambda p: 1.0, cams=None, cfg=None, total=300.0):
     tm = TimelineMap(spans or [Span(0, total, "A.mov", OFF, OFF + total, OFF)], 4233600000)
     words = sorted(words, key=lambda w: w["start"])
@@ -38,7 +42,7 @@ def run(words, laughs=(), loud=(), spans=None, face=lambda p: 1.0, cams=None, cf
     sig = punch.Signal(loud)
     feats = {p["id"]: punch.features(p, sig, punch.Signal([]), punch.load_lexicon(), laughs) for p in phr}
     return punch.analyze(phr, feats, judge, face, cams or {0: CAM}, tm.cuts(), tm, total,
-                         punch.config(cfg), sig)
+                         punch.config({**SPEC, **(cfg or {})}), sig)
 
 
 def loud_at(t, z=3.0, width=1.0):
@@ -54,7 +58,9 @@ def by_reason(review):
 
 def test_flat_okay_i_see_never_punches():
     punches, review = run(say("okay i see", 10, emph=False))
-    assert punches == [] and by_reason(review)["okay i see"] == "no_signal"
+    assert punches == [] and by_reason(review)["okay i see"] == "filler"          # quiet phrases reach the judge now
+    _, review = run(say("okay i see", 10, emph=False), cfg={"require_signal": True})
+    assert by_reason(review)["okay i see"] == "no_signal"
 
 
 def test_okay_i_see_even_when_loud_is_filler():
@@ -217,7 +223,7 @@ def test_run_writes_outputs_and_tick_exact_ops(tmp_path, monkeypatch):
                                                   "clips": [{"start": OFF, "end": OFF + 30, "src": 0}]}))
     (ae / "timeline.tsv").write_text("#timebase\t4233600000\nC:/p/A.mov\t0\t30\t0\t30\n", encoding="utf-8")
     monkeypatch.setattr(facecam.Facecams, "face_present", lambda self, *a, **k: 1.0)
-    res = punch.run(vod / "cut", facecam_override={"box": CAM.box}, judge=judge, log=lambda *a: None)
+    res = punch.run(vod / "cut", overrides=SPEC, facecam_override={"box": CAM.box}, judge=judge, log=lambda *a: None)
     assert [p["text"] for p in res["punches"]] == ["OH SHIT"]
     assert json.loads((vod / "cut" / "punch.json").read_text())["punches"][0]["id"] == "p01"
     rows = (vod / "cut" / "punch_review.tsv").read_text(encoding="utf-8").splitlines()
@@ -233,7 +239,8 @@ def test_run_writes_outputs_and_tick_exact_ops(tmp_path, monkeypatch):
     assert o["ops"][4]["params"] == [[1, 50], [2, 1.0], [3, 0]]
     # dry run: no ops file
     (vod / "cut" / "ppro" / "ops_punch.json").unlink()
-    punch.run(vod / "cut", facecam_override={"box": CAM.box}, judge=judge, dry_run=True, log=lambda *a: None)
+    punch.run(vod / "cut", overrides=SPEC, facecam_override={"box": CAM.box}, judge=judge, dry_run=True,
+              log=lambda *a: None)
     assert not (vod / "cut" / "ppro" / "ops_punch.json").exists()
 
 
@@ -274,5 +281,69 @@ def test_ocr_reading_overrides_an_eager_judge():
     sig = punch.Signal([])
     feats = {p["id"]: punch.features(p, sig, sig, punch.load_lexicon(), []) for p in phr}
     punches, review = punch.analyze(phr, feats, judge, lambda p: 1.0, {0: CAM}, [], tm, 300.0,
-                                    punch.config(), sig, reading=lambda ps: {ps[0]["id"]: True})
+                                    punch.config(SPEC), sig, reading=lambda ps: {ps[0]["id"]: True})
     assert punches == [] and review[0]["reading"] is True and review[0]["drop_reason"] == "reading"
+
+
+def test_spans_picker_punches_whole_bits_and_skips_no_face():
+    # a quiet setup line + its payoff picked as one bit; a no-face phrase inside a second span splits nothing out
+    words = (say("so here is the plan", 10, emph=False) + say("we are gonna win today", 12, emph=False)
+             + say("trust me", 30, emph=False) + say("cutscene line", 40, emph=False))
+    seen = {}
+
+    def pick(rows):
+        seen["n"] = len(rows)
+        ids = {r["text"]: r["id"] for r in rows}
+        return [{"first": ids["so here is the plan"], "last": ids["we are gonna win today"], "why": "bit"},
+                {"first": ids["cutscene line"], "last": ids["cutscene line"], "why": "x"},
+                {"first": "nope", "last": "c0"}]
+
+    tm = TimelineMap([Span(0, 300.0, "A.mov", OFF, OFF + 300.0, OFF)], 4233600000)
+    phr = punch.phrases(punch.timeline_words(sorted(words, key=lambda w: w["start"]), tm), tm)
+    sig = punch.Signal([])
+    feats = {p["id"]: punch.features(p, sig, sig, [], ()) for p in phr}
+    punches, review = punch.analyze(phr, feats, pick, lambda p: 0.0 if p["text"] == "cutscene line" else 1.0,
+                                    {0: CAM}, [], tm, 300.0, punch.config(), sig)
+    assert seen["n"] == len(phr)                       # the picker sees every phrase, quiet ones included
+    assert len(punches) == 1 and punches[0]["text"] == "so here is the plan / we are gonna win today"
+    assert punches[0]["t_in"] == pytest.approx(9.9) and punches[0]["t_out"] > 13.0
+    why = {r["text"]: r["drop_reason"] for r in review}
+    assert why["trust me"] == "not_picked" and why["cutscene line"] == "no_face"
+
+
+def test_overlap_scores_time_and_hits():
+    s = punch.overlap([(0, 10), (20, 25)], [(5, 15), (40, 45)], 100.0)
+    assert s["iou"] == pytest.approx(5 / 25) and (s["his_hit"], s["ours_hit"]) == (1, 1)
+    assert (s["cov"], s["his_cov"]) == (0.15, 0.15)
+
+
+def test_span_examples_mark_his_punches_and_habits(tmp_path):
+    import json
+    rows = [{"video": "v1", "run": "r", "title": "T", "total": 120.0, "t0": t, "t1": t + 1, "text": f"line {t}",
+             "punched": 2 <= t <= 4, "span": [2.0, 5.0] if 2 <= t <= 4 else None, "game": float(t)}
+            for t in range(0, 10)]
+    p = tmp_path / "ex.json"
+    p.write_text(json.dumps(rows), encoding="utf-8")
+    text, habits = punch.span_examples(path=p)
+    assert "[PUNCH 2.0-5.0]\n2.0 line 2" in text and "4.0 line 4" in text and text.count("[/PUNCH]") == 1
+    assert "0.0 line 0 [game still]" in text and "9.0 line 9 [game busy]" in text
+    assert "3.0/3.0/3.0 s" in habits
+    assert punch.span_examples(exclude={"v1"}, path=p) == ("", "")
+
+
+def test_vote_keeps_the_majority_core():
+    order = [f"c{i}" for i in range(10)]
+    d1 = [{"first": "c1", "last": "c5", "why": "a"}]
+    d2 = [{"first": "c3", "last": "c6", "why": "b"}, {"first": "c9", "last": "c9"}]
+    d3 = [{"first": "c4", "last": "c4"}, {"first": "bogus", "last": "c2"}]
+    assert punch.vote([d1, d2, d3], order) == [{"first": "c3", "last": "c5", "why": "a"}]
+    assert punch.vote([d1], order) == d1
+
+
+def test_vote_keeps_a_split_most_draws_made():
+    order = [f"c{i}" for i in range(6)]
+    split = [{"first": "c0", "last": "c1"}, {"first": "c2", "last": "c3"}]
+    joined = [{"first": "c0", "last": "c3"}]
+    assert punch.vote([split, split, joined], order) == [{"first": "c0", "last": "c1", "why": ""},
+                                                          {"first": "c2", "last": "c3", "why": ""}]
+    assert punch.vote([joined, joined, split], order) == [{"first": "c0", "last": "c3", "why": ""}]

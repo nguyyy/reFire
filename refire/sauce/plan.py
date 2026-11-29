@@ -146,7 +146,8 @@ def system(prof: dict, library: list[dict]) -> str:
     lib ="\n".join(f"- {r['name']}" + (f": used for {r['moods']}" if r.get("moods") else "") for r in library)
     return f"""You add the polish layer to zy0x's Genshin Impact stream edit (YouTube @fye_er) the way his editor
 Nguy does it: vine booms and meme emotes. A viewer must not be able to tell it from Nguy's hand edit.
-Precision beats recall: a missing boom costs nothing, a wrong one costs a fix. When unsure, skip.
+Hit his density: a wrong boom costs a fix, and a missing one leaves the cut barren next to his (his Nov 28
+review of a run with half his booms and emotes). Place about as many as he would, at the rates below.
 
 What Nguy does (measured on his uploads):
 - Vine boom: on the end of the punchline word (the hit lands as the line ends, it can clip the word's

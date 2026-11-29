@@ -20,12 +20,19 @@ from .subtitles import MAX_WORD_S
 
 DEFAULTS = {
     "scale": 2.10, "min_scale": 1.50, "preroll": 0.10, "postroll": 0.10, "snap_to_cut": 0.40,
-    "merge_gap": 2.0, "min_gap": 4.0, "min_len": 0.5, "laugh_min_len": 1.0, "soft_long": 6.0,
-    "coverage_window": 60.0, "coverage_window_max": 0.25, "coverage_total_max": 0.20,
+    # min_gap / coverage caps from his 4 finished edits (Nov 29): gaps down to 2.6 s, up to 73% of the first
+    # minute and 36% of a whole video punched (spec first guesses were 4.0 s / 25% / 20%)
+    "merge_gap": 2.0, "min_gap": 2.5, "min_len": 0.5, "laugh_min_len": 1.0, "soft_long": 6.0,
+    "coverage_window": 60.0, "coverage_window_max": 0.80, "coverage_total_max": 0.40,
+    # spans: one whole-cut call marks his kind of bits (make_picker); phrases: the spec's per-phrase judge + score
+    "picker": "spans", "votes": 3,
     "threshold": 0.60, "weights": {"judge": 0.5, "loud": 0.2, "chat": 0.15, "flags": 0.15},
     "ocr": "auto", "sharpen": {"amount": 50, "radius": 1.0, "threshold": 0}, "track": 3,   # 04-sauce layout
     # not in the spec table, tunable per game: laugh score cut, ocr crop boxes (x0, y0, x1, y1)
     "laugh_threshold": 0.3,
+    # Nov 28: he punches whole bits, quiet setup lines included, so a quiet phrase reaches the judge
+    # (taught by his own edits, EXAMPLES) instead of dying in the loudness prefilter
+    "require_signal": False,
     "ocr_regions": [[0.15, 0.70, 0.85, 0.97], [0.66, 0.08, 0.99, 0.92]],   # genshin dialogue box, item panel
 }
 OCR_BUDGET = 30.0            # seconds per video in ocr: auto
@@ -339,6 +346,44 @@ def max_scale(box: list[float], p: list[float], cap: float) -> float:
 
 # --------------------------------------------------------------------------- whole pass
 
+def _span_cands(phr, feats, survivors, pick, cuts, tmap, boxes, cfg, dropped) -> list[dict]:
+    """picker: spans. the picker sees every phrase (a bit's setup lines are context); each picked span becomes
+    one candidate per run of usable phrases (a no-face or straddling phrase inside it splits it)."""
+    order = sorted(phr, key=lambda p: p["t0"])
+    idx = {p["id"]: i for i, p in enumerate(order)}
+    ok = {p["id"] for p in survivors}
+    spans = pick([{"id": p["id"], "text": p["text"], "t0": p["t0"], "t1": p["t1"], "src_t0": p["src_t0"],
+                   "src_t1": p["src_t1"], "features": feats[p["id"]]} for p in order])
+    cands, picked = [], set()
+
+    def cand(run, why):
+        p = {"t0": run[0]["t0"], "t1": run[-1]["t1"], "words": [w for q in run for w in q["words"]]}
+        f = feats[run[-1]["id"]]
+        t_in, t_out, snapped = timing(p, f, cuts, tmap, boxes, cfg)
+        return {"t_in": t_in, "t_out": t_out, "score": 1.0, "category": "picked", "text": " / ".join(q["text"] for q in run),
+                "reason": why, "source": run[0]["source"], "merged_from": [q["id"] for q in run],
+                "parts": [{"id": q["id"], "t0": q["t0"], "t1": q["t1"], "score": 1.0} for q in run],
+                "snapped_to_cut": snapped, "laugh_only": False}
+
+    for s in spans:
+        if s.get("first") not in idx or s.get("last") not in idx:
+            continue
+        i, j = sorted((idx[s["first"]], idx[s["last"]]))
+        run = []
+        for p in order[i:j + 1] + [None]:
+            if p is not None and p["id"] in ok and p["id"] not in picked:
+                run.append(p)
+                picked.add(p["id"])
+                feats[p["id"]].update(category="picked", worthy=1.0, score=1.0, reason=s.get("why", ""))
+            elif run:                      # timing() still ends it at a cut into another facecam
+                cands.append(cand(run, s.get("why", "")))
+                run = []
+    for p in survivors:
+        if p["id"] not in picked:
+            dropped[p["id"]] = "not_picked"
+    return cands
+
+
 def analyze(phr: list[dict], feats: dict, judge, face, cams: dict, cuts: list[float], tmap,
             total: float, cfg: dict, loud: Signal, reading=None):
     """phrases + features -> (punches, review rows). `face(p) -> fraction`, `cams` = source_id
@@ -361,7 +406,7 @@ def analyze(phr: list[dict], feats: dict, judge, face, cams: dict, cuts: list[fl
         f["prefilter"] = prefilter_reasons(f)
         if p["straddle"]:
             dropped[p["id"]] = "straddles_cut"
-        elif not f["prefilter"]:
+        elif not f["prefilter"] and cfg["require_signal"]:
             dropped[p["id"]] = "no_signal"
         elif not isinstance(framing.get(p["source"]), tuple):
             dropped[p["id"]] = framing.get(p["source"], "no_facecam")
@@ -372,14 +417,17 @@ def analyze(phr: list[dict], feats: dict, judge, face, cams: dict, cuts: list[fl
             else:
                 survivors.append(p)
 
-    if reading and survivors:
+    cands = []
+    if cfg["picker"] == "spans":
+        cands = _span_cands(phr, feats, survivors, judge, cuts, tmap, boxes, cfg, dropped)
+        survivors = []
+    elif reading and survivors:
         flags = reading(survivors)
         for p in survivors:
             feats[p["id"]]["reading"] = bool(flags.get(p["id"]))
     verdicts = judge([{"id": p["id"], "text": p["text"], "t0": p["t0"], "t1": p["t1"],
                        "src_t0": p["src_t0"], "src_t1": p["src_t1"], "features": feats[p["id"]]}
                       for p in survivors]) if survivors else {}
-    cands = []
     for p in survivors:
         f, v = feats[p["id"]], verdicts.get(p["id"], {})
         f.update(category=v.get("category", "other"), worthy=v.get("worthy", 0.0), reason=v.get("reason", ""))
@@ -405,7 +453,8 @@ def analyze(phr: list[dict], feats: dict, judge, face, cams: dict, cuts: list[fl
             for i in k["merged_from"]:
                 dropped[i] = "too_short"
             continue
-        out.extend(soft_long(k, cfg, loud, tmap, dropped))
+        # a picked span is one bit on purpose: soft_long would split it at its first long pause
+        out.extend([k] if cfg["picker"] == "spans" else soft_long(k, cfg, loud, tmap, dropped))
     out = coverage(out, total, cfg, dropped)
 
     punches = []
@@ -424,7 +473,7 @@ def analyze(phr: list[dict], feats: dict, judge, face, cams: dict, cuts: list[fl
         f = feats[p["id"]]
         review.append({"id": p["id"], "t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "text": p["text"],
                        **{k: f.get(k, "") for k in ("z_loud_peak", "z_loud_mean", "z_chat", "laugh", "laugh_dur",
-                                                    "lex", "caps", "n_words", "dur", "rate", "face", "reading",
+                                                    "lex", "caps", "n_words", "dur", "rate", "face", "reading", "game",
                                                     "category", "worthy", "score", "reason")},
                        "prefilter": "+".join(f.get("prefilter", [])),
                        "status": f"kept:{owner[p['id']]}" if p["id"] in owner else "dropped",
@@ -507,6 +556,11 @@ laugh_dur = sustained laughter seconds, lex/caps = exclamation word / shouted wo
 Use the context and the game glossary to spot reading: NPC names, quest-dialogue register,
 lists of stats or item text. A reading that is genuinely dramatic is `dramatic_read`.
 
+`his_edits` (when given) is the editor's own finished videos as running transcript, with every
+phrase he actually punched in [[double brackets]]. That is the ground truth of his taste and wins
+over the rules above where they disagree: he punches whole bits, setup lines and claims to camera
+included, not only the loud peak. Score each candidate by how likely he would punch it there.
+
 Categories: exclamation, reaction, punchline, roast, laughter, rage, dramatic_read, reading,
 stats, filler, other. `worthy` is 0-1: how much the editor would want this punched.
 Reply with ONLY a JSON object: {"verdicts": [{"id": "...", "category": "...",
@@ -544,59 +598,294 @@ def context_text(words: list[dict], a: float, b: float, pad: float = 8.0) -> str
     return " ".join(w["text"].strip() for w in words[bisect_left(starts, a - pad):bisect_left(starts, b + pad)])
 
 
-def judge_payload(cands: list[dict], words: list[dict], glossary=()) -> str:
+EXAMPLES = Path("run/sauce/punch_examples.json")
+
+
+def _own_videos(manifest: dict, path=EXAMPLES) -> set[str]:
+    """example videos cut from this run's own proxies: held out so a re-run on his cut can't peek."""
+    import json
+    if not Path(path).exists():
+        return set()
+    runs = {str(Path(s["path"]).parent.parent.parent).lower() for s in manifest.get("sources") or []}
+    return {r["video"] for r in json.loads(Path(path).read_text(encoding="utf-8")) if r.get("run", "").lower() in runs}
+
+
+def word_phrases(words: list[dict], gap: float = 0.6) -> list[dict]:
+    """final-video words -> phrases split at sentence ends and pauses (word ends clamped, whisper pads them)."""
+    out, cur = [], []
+    for w in words:
+        if cur and (w["start"] - min(cur[-1]["end"], cur[-1]["start"] + 0.7) > gap
+                    or cur[-1]["text"].rstrip().endswith((".", "?", "!"))):
+            out.append(cur)
+            cur = []
+        cur.append(w)
+    if cur:
+        out.append(cur)
+    return [{"t0": c[0]["start"], "t1": c[-1]["end"], "text": " ".join(w["text"].strip() for w in c)} for c in out]
+
+
+def his_examples(corpus_path=Path("run/sauce/corpus.json"), cache=Path("run/sauce/cache"), out=EXAMPLES) -> Path:
+    """Nguy's finished edits (project-backed uploads) -> every phrase of the final video labeled by his own
+    punch layers (>= half inside one). The judge sees these as his taste (Nov 28: the spec's rules alone
+    punched loud blips while he punches whole bits, setup lines included)."""
+    import json
+
+    from . import facecam, game_motion
+    from .sauce.project import mine
+    rows = []
+    for v in json.loads(Path(corpus_path).read_text(encoding="utf-8")):
+        wp = Path(cache) / f"{v['key']}.words.json"
+        if not v.get("project") or not wp.exists():
+            continue
+        m = mine(v["project"])
+        spans = [(e["t"], e["end"]) for e in m["events"] if e["type"] == "punch"]
+        runs = [str(Path(f["media"]).parent.parent.parent) for f in m["footage"]]
+        run = max(set(runs), key=runs.count) if runs else ""
+        # gameplay motion of his V1 under the layers (the render is zoomed where he punched)
+        ft = [f for f in m["footage"] if Path(f["media"]).exists()]
+        cam = facecam.from_frames(facecam.read_frames(facecam.sample_times(
+            [(f["media"], f["src_in"], f["src_out"]) for f in ft])), facecam.YuNet()) if ft else None
+        motion = game_motion.timeline_motion(
+            [(f["t"], f["end"], f["media"], f["src_in"], (f["src_out"] - f["src_in"]) / max(1e-6, f["end"] - f["t"]))
+             for f in ft], cam.box if cam else None, Path(cache) / f"{v['key']}.motion.json")
+        for ph in word_phrases(json.loads(wp.read_text(encoding="utf-8"))):
+            inside = sum(max(0.0, min(b, ph["t1"]) - max(a, ph["t0"])) for a, b in spans)
+            mid = (ph["t0"] + ph["t1"]) / 2
+            span = next(([round(a, 2), round(b, 2)] for a, b in spans if a - 0.3 <= mid <= b + 0.3), None)
+            rows.append({"video": v["key"], "run": run, "title": v.get("title", ""),
+                         "total": max((f["end"] for f in m["footage"]), default=m["duration"]), **ph,
+                         "punched": inside >= 0.5 * (ph["t1"] - ph["t0"]), "span": span,
+                         "game": game_motion.mean_over(motion, ph["t0"], ph["t1"])})
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(rows, indent=0, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
+def examples_text(exclude=(), path=EXAMPLES, per_video: int = 60) -> str:
+    """his labeled phrases as running transcript, punched ones in [[...]], so the judge sees where his
+    punches start and stop. exclude: video keys to hold out (the video being judged)."""
+    import json
+    if not Path(path).exists():
+        return ""
+    rows = [r for r in json.loads(Path(path).read_text(encoding="utf-8")) if r["video"] not in exclude]
+    blocks = []
+    for vid in dict.fromkeys(r["video"] for r in rows):
+        vr = [r for r in rows if r["video"] == vid]
+        hits = [i for i, r in enumerate(vr) if r["punched"]]
+        if not hits:
+            continue
+        keep = sorted({j for i in hits for j in range(max(0, i - 3), min(len(vr), i + 4))})[:per_video * 2]
+        lines, last = [], None
+        for j in keep:
+            if last is not None and j != last + 1:
+                lines.append("...")
+            lines.append(f"[[{vr[j]['text']}]]" if vr[j]["punched"] else vr[j]["text"])
+            last = j
+        blocks.append(" ".join(lines))
+    return "\n\n".join(blocks)
+
+
+def judge_payload(cands: list[dict], words: list[dict], glossary=(), examples: str = "") -> str:
     keys = ("z_loud_peak", "z_chat", "laugh_dur", "lex", "caps", "dur", "rate", "reading")
     rows = [{"id": c["id"], "text": c["text"], "context": context_text(words, c["src_t0"], c["src_t1"]),
              "features": {k: c["features"].get(k) for k in keys}} for c in cands]
     import json
-    return json.dumps({"glossary": list(glossary), "candidates": rows}, ensure_ascii=False)
+    return json.dumps({"glossary": list(glossary), **({"his_edits": examples} if examples else {}),
+                       "candidates": rows}, ensure_ascii=False)
 
 
-def make_judge(run_dir, words: list[dict], glossary=(), backend: str = "cli",
-               model: str = "claude-opus-5", local_model: str | None = None, effort: str = "medium"):
-    """-> judge(cands) for analyze(): ONE call per video, cached by input hash in
-    <run_dir>/punch_judge.json. backend cli (subscription) -> api fallback; local_model =
-    --local-director (ollama via local_llm)."""
+def _cached_call(run_dir, system: str, user: str, Out, to_json, tag: str, backend: str, model: str,
+                 local_model: str | None, effort: str, sample: int = 0):
+    """one Claude (or --local-director) call, cached by input hash in <run_dir>/punch_judge.json.
+    backend cli (subscription) -> api fallback. sample k > 0 = another draw of the same input."""
     import hashlib
     import json
 
     cache_path = Path(run_dir) / "punch_judge.json"
+    who = f"local:{local_model}" if local_model else f"{backend}:{model}"
+    key = hashlib.sha256((who + system + user + (f"#{sample}" if sample else "")).encode("utf-8")).hexdigest()[:16]
+    cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+    if key not in cache:
+        if local_model:
+            from . import local_llm
+            got = Out.model_validate(json.loads(local_llm.chat(
+                local_model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                options={"num_ctx": 32768}, num_predict=4096, stall_s=300, total_s=1200, tag=tag)))
+        else:
+            from . import director
+            content = [{"type": "text", "text": user}]
+            got = None
+            if backend == "cli":
+                try:
+                    got = director._complete_cli(model, system, content, Out, tag=tag, effort=effort, live=False)
+                except (RuntimeError, OSError) as e:
+                    director._api_fallback(tag, e)
+            if got is None:
+                import anthropic
+                got = director._complete(anthropic.Anthropic(), model, system, content, Out, tag=tag, effort=effort)
+        cache[key] = to_json(got)
+        cache_path.write_text(json.dumps(cache, indent=1), encoding="utf-8")
+    return cache[key]
 
+
+def make_judge(run_dir, words: list[dict], glossary=(), backend: str = "cli",
+               model: str = "claude-opus-5", local_model: str | None = None, effort: str = "medium",
+               examples: str = ""):
+    """-> judge(cands) for analyze(): ONE call per video, cached by input hash in
+    <run_dir>/punch_judge.json. backend cli (subscription) -> api fallback; local_model =
+    --local-director (ollama via local_llm)."""
     def judge(cands):
         if not cands:
             return {}
-        user = judge_payload(cands, words, glossary)
-        who = f"local:{local_model}" if local_model else f"{backend}:{model}"
-        key = hashlib.sha256((who + JUDGE_SYSTEM + user).encode("utf-8")).hexdigest()[:16]
-        cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
-        if key not in cache:
-            Verdicts = _verdict_models()
-            if local_model:
-                from . import local_llm
-                got = Verdicts.model_validate(json.loads(local_llm.chat(
-                    local_model, [{"role": "system", "content": JUDGE_SYSTEM},
-                                  {"role": "user", "content": user}],
-                    options={"num_ctx": 16384}, num_predict=4096, stall_s=300, total_s=1200,
-                    tag="punch judge")))
-            else:
-                from . import director
-                content = [{"type": "text", "text": user}]
-                got = None
-                if backend == "cli":
-                    try:
-                        got = director._complete_cli(model, JUDGE_SYSTEM, content, Verdicts,
-                                                     tag="punch judge", effort=effort, live=False)
-                    except (RuntimeError, OSError) as e:
-                        director._api_fallback("punch judge", e)
-                if got is None:
-                    import anthropic
-                    got = director._complete(anthropic.Anthropic(), model, JUDGE_SYSTEM, content,
-                                             Verdicts, tag="punch judge", effort=effort)
-            cache[key] = {v.id: v.model_dump(exclude={"id"}) for v in got.verdicts}
-            cache_path.write_text(json.dumps(cache, indent=1), encoding="utf-8")
-        return cache[key]
+        return _cached_call(run_dir, JUDGE_SYSTEM, judge_payload(cands, words, glossary, examples), _verdict_models(),
+                            lambda got: {v.id: v.model_dump(exclude={"id"}) for v in got.verdicts},
+                            "punch judge", backend, model, local_model, effort)
 
     return judge
+
+
+# --------------------------------------------------------------------------- span picker (picker: spans)
+
+PICK_SYSTEM = """You are the editor of zy0x's YouTube channel (gaming stream highlights). You add punch-ins: a hard cut
+to a 210% zoom on the streamer's facecam for a stretch, then a hard cut back. Your rules: never punch on
+uninteresting short phrases; never punch too often or stack punches (a punch, 1 s of normal, another punch is out:
+stay zoomed through or drop one); no plain reading of quest dialogue unless it is genuinely dramatic; laughter
+counts when sustained.
+
+Below are your own finished edits as timestamped transcripts with every punch-in you made marked
+[PUNCH a-b] ... [/PUNCH]. They are the ground truth of your taste and win over the rules where they disagree:
+study where you punch, how long, and how often. [game still] / [game busy] tag phrases where the gameplay half of
+the frame is static (menus, artifact screens, idle) or moving a lot (combat, running); you punch on the face far
+more when the game is still. Then place punch-ins on the new cut exactly as you would.
+
+Reply with ONLY JSON: {"punches": [{"first": "<id of the first phrase inside the punch>", "last": "<id of the
+last phrase inside>", "why": "short"}, ...]} in time order, non-overlapping."""
+
+
+def _span_models():
+    from pydantic import BaseModel
+
+    class Span(BaseModel):
+        first: str
+        last: str
+        why: str = ""
+
+    class Spans(BaseModel):
+        punches: list[Span]
+
+    return Spans
+
+
+def span_examples(exclude=(), path=EXAMPLES) -> tuple[str, str]:
+    """his finals as `t text [game ...]` transcripts with [PUNCH a-b] blocks, and his measured habits."""
+    import json
+
+    from . import game_motion
+    if not Path(path).exists():
+        return "", ""
+    rows = [r for r in json.loads(Path(path).read_text(encoding="utf-8")) if r["video"] not in exclude and "span" in r]
+    blocks, lens, rate, share = [], [], [], {"the first minute": [], "minutes 1-3": [], "after minute 3": []}
+    opens, early, late = 0, [], []          # (count per minute, lengths) in the first 3 minutes vs after
+    for vid in dict.fromkeys(r["video"] for r in rows):
+        vr = [r for r in rows if r["video"] == vid]
+        spans = sorted({tuple(r["span"]) for r in vr if r["span"]})
+        T = vr[0]["total"]
+        if not spans or not T:
+            continue
+        lens += [b - a for a, b in spans]
+        rate.append(len(spans) / T * 60)
+        opens += spans[0][0] < 1.0
+        early.append([b - a for a, b in spans if a < 180])
+        if T > 180:
+            late.append(([b - a for a, b in spans if a >= 180], (T - 180) / 60))
+        for (lo, hi), k in zip(((0, 60), (60, 180), (180, T)), share):
+            if hi > lo:
+                share[k].append(sum(max(0.0, min(b, hi) - max(a, lo)) for a, b in spans) / (hi - lo))
+        tg = game_motion.tags({i: r.get("game") for i, r in enumerate(vr)})
+        L = [f"## {vr[0].get('title') or vid} ({T:.0f} s; your {len(spans)} punch-ins cover "
+             f"{sum(b - a for a, b in spans) / T:.0%})"]
+        cur = None
+        for i, r in enumerate(vr):
+            sp = tuple(r["span"]) if r["span"] else None
+            if sp != cur:
+                if cur:
+                    L.append("[/PUNCH]")
+                if sp:
+                    L.append(f"[PUNCH {sp[0]:.1f}-{sp[1]:.1f}]")
+                cur = sp
+            L.append(f"{r['t0']:.1f} {r['text']}" + (f" [game {tg[i]}]" if tg[i] else ""))
+        if cur:
+            L.append("[/PUNCH]")
+        blocks.append("\n".join(L))
+    if not blocks:
+        return "", ""
+    q = np.percentile(lens, [25, 50, 75])
+    habits = (f"Your habits, measured on those edits: punch length 25/50/75th percentile {q[0]:.1f}/{q[1]:.1f}/{q[2]:.1f} s "
+              f"(you often reuse one layer length several times in a video); punched share of "
+              + ", ".join(f"{k} {min(v):.0%}-{max(v):.0%}" for k, v in share.items() if v)
+              + f" (you front-load: the opening is the hook); {np.mean(rate):.1f} punch-ins per minute on average. "
+              f"{opens} of {len(blocks)} edits open punched in on the very first line (0:00). First 3 minutes: "
+              f"{sum(map(len, early)) / (3 * len(early)):.1f} punch-ins per minute, median "
+              f"{np.median([x for e in early for x in e] or [0]):.1f} s each; "
+              f"after that {np.mean([len(x) / m for x, m in late] or [0]):.1f} per minute, median "
+              f"{np.median([v for x, _ in late for v in x] or [0]):.1f} s.")
+    return "\n\n".join(blocks), habits
+
+
+def make_picker(run_dir, examples: tuple[str, str], title: str = "", backend: str = "cli", model: str = "claude-opus-5",
+                local_model: str | None = None, effort: str = "medium", votes: int = 1):
+    """-> pick(rows) for analyze() in picker: spans: ONE whole-cut call that marks punch spans the way his
+    finished edits do (Nov 29: per-phrase judging scored IoU 0.03-0.12 against his punches, spans 0.19-0.46)."""
+    from . import game_motion
+
+    def pick(rows):
+        if not rows:
+            return []
+        tg = game_motion.tags({r["id"]: r["features"].get("game") for r in rows})
+        cut = "\n".join(f"{r['id']} {r['t0']:.1f}-{r['t1']:.1f} {r['text']}" + (f" [game {tg[r['id']]}]" if tg[r["id"]] else "")
+                        for r in rows)
+        total = max(r["t1"] for r in rows)
+        ex, habits = examples       # habits after the cut, as benched (Nov 29 prototype v2)
+        user = (f"# Your finished edits\n\n{ex}\n\n# New cut{': ' + title if title else ''} ({total:.0f} s)\n"
+                f"Phrases as `id start-end text`:\n\n{cut}\n\n{habits}")
+        draws = [_cached_call(run_dir, PICK_SYSTEM, user, _span_models(), lambda got: [s.model_dump() for s in got.punches],
+                              "punch spans", backend, model, local_model, effort, sample=k) for k in range(votes)]
+        return vote(draws, [r["id"] for r in sorted(rows, key=lambda r: r["t0"])])
+
+    return pick
+
+
+def vote(draws: list[list[dict]], order: list[str]) -> list[dict]:
+    """span draws -> the phrases a majority picked, split where a majority of draws split (one draw: itself).
+    Nov 29: single draws swing IoU 0.2-0.46 per video and run long over neighbouring bits."""
+    if len(draws) == 1:
+        return draws[0]
+    idx = {i: k for k, i in enumerate(order)}
+    n = [0] * len(order)
+    span_of: list[dict[int, int]] = []          # per draw: phrase index -> its span number
+    why: dict[int, str] = {}
+    for d in draws:
+        m: dict[int, int] = {}
+        for j, s in enumerate(d):
+            if s.get("first") in idx and s.get("last") in idx:
+                a, b = sorted((idx[s["first"]], idx[s["last"]]))
+                for k in range(a, b + 1):
+                    m.setdefault(k, j)
+                    why.setdefault(k, s.get("why", ""))
+        span_of.append(m)
+        for k in m:
+            n[k] += 1
+    maj = lambda c: c * 2 > len(draws)          # noqa: E731
+    out, cur = [], None
+    for k in range(len(order) + 1):
+        keep = k < len(order) and maj(n[k])
+        joined = keep and cur is not None and maj(sum(1 for m in span_of if k in m and k - 1 in m and m[k] == m[k - 1]))
+        if cur is not None and not joined:
+            out.append({"first": order[cur[0]], "last": order[cur[1]], "why": why.get(cur[0], "")})
+            cur = None
+        if keep:
+            cur = [cur[0] if cur else k, k]
+    return out
 
 
 # --------------------------------------------------------------------------- run io
@@ -606,7 +895,7 @@ UNSHARP = "AE.ADBE Unsharp Mask"     # 0 color mode, 1 amount, 2 radius, 3 thres
 ADJ_ITEM = "refire_punch_adj"
 REVIEW_COLS = ("id", "t0", "t1", "status", "drop_reason", "score", "category", "worthy", "text",
                "z_loud_peak", "z_loud_mean", "z_chat", "laugh", "laugh_dur", "lex", "caps",
-               "n_words", "dur", "rate", "face", "reading", "prefilter", "reason")
+               "n_words", "dur", "rate", "face", "reading", "game", "prefilter", "reason")
 
 
 def _chat(manifest: dict) -> tuple[Path | None, float]:
@@ -651,6 +940,7 @@ def run(run_dir, timeline=None, overrides: dict | None = None, facecam_override:
     (`dry_run`: no ops file)."""
     import csv
     import json
+    import subprocess
     import time
 
     from .emphasis import annotate_emphasis
@@ -704,11 +994,30 @@ def run(run_dir, timeline=None, overrides: dict | None = None, facecam_override:
         log(f"[punch] source {sid}: facecam {cam.region if cam else 'none'} "
             f"conf {cam.confidence if cam else 0:.2f}")
     t_judge = [0.0]
+    spans_mode = cfg["picker"] == "spans"
+    if spans_mode:
+        from . import game_motion
+        segs = [(s.tl_in, s.tl_out, s.media, s.src_in - s.offset, s.rate) for s in tmap.ours()]
+        box = next((c.box for c in by_src.values() if c is not None), None)   # ponytail: one facecam per cut
+        try:
+            motion = game_motion.timeline_motion(segs, box, run_dir / "game_motion.json", log=log)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as e:     # a tag, not a must
+            log(f"[punch] game motion off: {e}")
+            motion = []
+        for p in phr:
+            feats[p["id"]]["game"] = game_motion.mean_over(motion, p["t0"], p["t1"])
 
     def timed_judge(cands):
         t = time.monotonic()
         try:
-            return (judge or make_judge(run_dir, words, glossary, backend, model, local_model))(cands)
+            if judge:
+                return judge(cands)
+            own = _own_videos(manifest)
+            if spans_mode:
+                return make_picker(run_dir, span_examples(exclude=own), manifest.get("title", ""), backend, model,
+                                   local_model, votes=int(cfg["votes"]))(cands)
+            return make_judge(run_dir, words, glossary, backend, model, local_model,
+                              examples=examples_text(exclude=own))(cands)
         finally:
             t_judge[0] = time.monotonic() - t
 
@@ -727,7 +1036,7 @@ def run(run_dir, timeline=None, overrides: dict | None = None, facecam_override:
     punches, review = analyze(phr, feats, timed_judge,
                               lambda p: cams.face_present(p["source"], p["src_t0"], p["src_t1"]),
                               by_src, tmap.cuts(), tmap, total, cfg, loud,
-                              reading=None if cfg["ocr"] == "off" else timed_ocr)
+                              reading=None if cfg["ocr"] == "off" or spans_mode else timed_ocr)
 
     params = {k: cfg[k] for k in ("scale", "preroll", "postroll", "merge_gap", "min_gap", "threshold")}
     (run_dir / "punch.json").write_text(json.dumps({"version": 1, "params": params, "punches": punches},
@@ -747,3 +1056,66 @@ def run(run_dir, timeline=None, overrides: dict | None = None, facecam_override:
         f"+ judge {t_judge[0]:.1f}s")
     return {"punches": punches, "review": review, "seconds": secs, "judge_seconds": t_judge[0],
             "ocr_seconds": t_ocr[0]}
+
+
+# --------------------------------------------------------------------------- bench
+
+def overlap(ours: list[tuple[float, float]], his: list[tuple[float, float]], total: float) -> dict:
+    """time IoU of the punched time, his punches we touched, ours that touch his, punched share of the video."""
+    def union(sp):
+        out: list[list[float]] = []
+        for a, b in sorted(sp):
+            if out and a <= out[-1][1]:
+                out[-1][1] = max(out[-1][1], b)
+            else:
+                out.append([a, b])
+        return out
+
+    def inter(x, y):
+        return sum(max(0.0, min(b, d) - max(a, c)) for a, b in x for c, d in y)
+    o, h = union(ours), union(his)
+    i = inter(o, h)
+    u = sum(b - a for a, b in o) + sum(b - a for a, b in h) - i
+    return {"iou": round(i / u, 3) if u else 0.0, "his": len(his), "ours": len(ours),
+            "his_hit": sum(1 for s in his if inter([s], o) > 0), "ours_hit": sum(1 for s in ours if inter([s], h) > 0),
+            "cov": round(sum(b - a for a, b in o) / total, 3) if total else 0.0,
+            "his_cov": round(sum(b - a for a, b in h) / total, 3) if total else 0.0}
+
+
+def bench(out: Path = Path("run/sauce/bench"), log=print, **kw) -> Path:
+    """`refire punch bench`: punch on each of his finished edits (his final V1 as the timeline, blind to that
+    video's examples) scored against his own punch layers -> out/punch.md. Runs in a new <run>-his-final dir
+    beside the run (run/ inputs stay untouched)."""
+    import json
+    import shutil
+
+    from .sauce.bench import his_cut
+    from .sauce.project import mine
+    corpus = [v for v in json.loads((out.parent / "corpus.json").read_text(encoding="utf-8")) if v.get("project")]
+    L = ["# Punch bench", "", "His finished edits, punch on his own final V1, blind to that video's examples.",
+         "iou = punched time overlap; hit = punches that overlap at least one of the other side's.", "",
+         "| video | iou | his hit | ours hit | ours / his | coverage ours / his |", "|---|---|---|---|---|---|"]
+    res = {}
+    for v in corpus:
+        run_dir, _, tsv = his_cut(Path(v["project"]), out / v["key"])
+        if run_dir is None:
+            continue
+        b = run_dir.parent / f"{run_dir.name}-his-final"
+        (b / "ae").mkdir(parents=True, exist_ok=True)
+        shutil.copy(run_dir / "ae" / "manifest.json", b / "ae" / "manifest.json")
+        shutil.copy(tsv, b / "ae" / "timeline.tsv")
+        if (run_dir / "facecam.json").exists() and not (b / "facecam.json").exists():
+            shutil.copy(run_dir / "facecam.json", b / "facecam.json")
+        got = run(b, dry_run=True, log=log, **kw)
+        m = mine(v["project"])
+        his = [(e["t"], e["end"]) for e in m["events"] if e["type"] == "punch"]
+        total = max((f["end"] for f in m["footage"]), default=m["duration"])
+        s = res[v["key"]] = overlap([(p["t_in"], p["t_out"]) for p in got["punches"]], his, total)
+        L.append(f"| {v['title'][:40]} | {s['iou']:.2f} | {s['his_hit']}/{s['his']} | {s['ours_hit']}/{s['ours']} | "
+                 f"{s['ours']}/{s['his']} | {s['cov']:.0%} / {s['his_cov']:.0%} |")
+        log(f"[punch bench] {v['key']}: {s}")
+    if res:
+        L += ["", f"mean iou {np.mean([s['iou'] for s in res.values()]):.3f}"]
+    (out / "punch.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    (out / "punch.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    return out / "punch.md"
