@@ -347,3 +347,8 @@ def test_vote_keeps_a_split_most_draws_made():
     assert punch.vote([split, split, joined], order) == [{"first": "c0", "last": "c1", "why": ""},
                                                           {"first": "c2", "last": "c3", "why": ""}]
     assert punch.vote([joined, joined, split], order) == [{"first": "c0", "last": "c3", "why": ""}]
+
+
+def test_a_punch_on_the_first_line_never_starts_before_zero():
+    punches, _ = run(say("OH SHIT", 0.0))
+    assert punches and punches[0]["t_in"] == 0.0

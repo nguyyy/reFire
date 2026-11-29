@@ -210,7 +210,8 @@ def timing(p: dict, f: dict, cuts: list[float], tmap, boxes: dict, cfg: dict) ->
         last = p["words"][-1]
         s = tmap.spans[last["span"]]
         end = max(end, min(s.tl_out, s.tl_in + (f["laugh_end"] - s.src_in) / s.rate))
-    t_in, t_out, snapped = p["t0"] - cfg["preroll"], end + cfg["postroll"], []
+    # never before 0: a punch on the opening line (he opens on one, Nov 29) would land at a negative tick
+    t_in, t_out, snapped = max(0.0, p["t0"] - cfg["preroll"]), end + cfg["postroll"], []
     w = cfg["snap_to_cut"]
     before = [c for c in cuts if t_in - w <= c <= t_in]
     if before:
