@@ -57,8 +57,9 @@ def graph(wins, overlays: list[tuple[float, float]], booms: list[tuple[float, fl
     f = [f"[0:v]scale={W}:{H},setsar=1,fps={fps:g}[v0]"]
     v = "v0"
     for i, (a, b, x, y, w, h) in enumerate(wins):
-        f.append(f"[{v}]split[{v}a][{v}b];[{v}b]trim={a:.3f}:{b:.3f},crop={w:.0f}:{h:.0f}:{x:.0f}:{y:.0f},"
-                 f"scale={W}:{H},setsar=1[z{i}];[{v}a][z{i}]overlay=0:0:eof_action=pass[w{i}]")   # trim: crop only its window
+        f.append(f"[{v}]split[{v}a][{v}b];[{v}b]crop={w:.0f}:{h:.0f}:{x:.0f}:{y:.0f},scale={W}:{H},setsar=1[z{i}];"
+                 f"[{v}a][z{i}]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[w{i}]")
+        # ponytail: crops every frame (slow, ~3x realtime); a trim on the branch queues raw frames until RAM runs out
         v = f"w{i}"
     for i, (a, b) in enumerate(overlays, 1):
         f.append(f"[{i}:v]setpts=PTS-STARTPTS+{a:.3f}/TB[o{i}];[{v}][o{i}]overlay=0:0:eof_action=pass[x{i}]")

@@ -17,5 +17,5 @@ def test_captions_become_an_srt_and_booms_mix_at_their_level(tmp_path):
     preview.srt(tmp_path, tmp_path / "c.srt")
     assert (tmp_path / "c.srt").read_text() == "1\n00:01:01,500 --> 00:01:02,250\nLET'S go\n\n"
     g = preview.graph([(1, 2, 0, 540, 960, 540)], [(4.0, 5.0)], [(3.0, 0.035481)], "c.srt", 60)
-    assert "trim=1.000:2.000" in g and "PTS-STARTPTS+4.000/TB" in g and "subtitles=c.srt" in g
+    assert "between(t,1.000,2.000)" in g and "PTS-STARTPTS+4.000/TB" in g and "subtitles=c.srt" in g
     assert "adelay=3000" in g and "volume=0.1995" in g and "amix=inputs=2" in g    # -14 dB
