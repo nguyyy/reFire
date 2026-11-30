@@ -8,7 +8,7 @@
 | Feature | Command | Output |
 |---|---|---|
 | Punch-ins | `refire punch` | Adjustment layers on V2 that hard-cut to a 210% facecam zoom |
-| Captions | `refire caption` | Animated MOGRT caption blocks inside a nested captions sequence on V5 |
+| Captions | `refire caption` | Animated MOGRT caption blocks inside a nested captions sequence on V4 |
 | Thumbnails | `refire thumb` | 3 PNG candidates + an editable spec per candidate + a critic report |
 
 **Premiere only.** The After Effects panel is deprecated for reFire. Don't extend it or keep feature parity with it.
@@ -24,7 +24,7 @@ Settled with Nguy unless marked *assumed* (Claude's call, veto-able).
 | P3 | Punch in 0.10 s before the phrase, out 0.10 s after it fully ends. If a clip cut is within 0.40 s, punch in on the cut. |
 | P4 | No hard max punch length, no hard per-minute cap. A soft coverage cap keeps it from being "the streamer all the time". Tune by trial and error. |
 | P5 | OCR for "is he reading on-screen text" only if it's cheap; otherwise infer from the transcript. No punch when no face is visible in the facecam. |
-| P6 | Track layout: V1 gameplay, V2 punch layers, V3–V4 user memes, V5 caption nest. |
+| P6 | Track layout: V1 gameplay, V2 punch layers, V3–V4 user memes, V5 caption nest. Superseded Nov 29: see Track layout below. |
 | P7 | Light sharpening on every punch layer. |
 | C1 | Caption text: Coolvetica Regular, size 55, black stroke 3. |
 | C2 | Caption intro/outro have fixed durations anchored to each block's start and end, whatever the block length. |
@@ -74,22 +74,29 @@ Settled with Nguy unless marked *assumed* (Claude's call, veto-able).
 | Track | Content | Owner |
 |---|---|---|
 | V1 | Gameplay clips | reFire `make` / user re-cuts |
-| V2 | Gameplay punch-zoom adjustment layers | `refire sauce` |
-| V3 | Facecam punch adjustment layers | `refire punch` |
-| V4 | Split-screen comp (zoom + punch overlap) | `refire sauce` |
-| V5 | Emotes | `refire sauce` |
-| V6 | Caption nest (`refire_captions` sequence) | `refire caption` |
-| A3 | Vine booms | `refire sauce` |
+| V2 | Facecam punch adjustment layers + gameplay zoom adjustment layers | `refire punch`, `refire sauce` |
+| V3 | Emotes / images + split-screen comps (zoom + punch overlap) | `refire sauce` |
+| V4 | Caption nest (`refire_captions` sequence) | `refire caption` |
+| A1 | Video audio (V1's linked audio) | reFire `make` |
+| A2 | Music bed | Nguy |
+| A3 | Vine booms / SFX | `refire sauce` |
 
-Moved to the 04-sauce layout on Nov 27 (Nguy): punch was V2 and the caption nest V5; a re-run of punch also
-clears its old V2 items, and Recaption removes a nest clip left on another track. Anything on V1 is zoomed by
-V2/V3; V5 and V6 are not. reFire edits only items it tagged.
+Nov 29 layout (Nguy): V2 punch, V3 emotes/images, V4 captions, no V5/V6; A1 video audio, A2 music, A3
+booms/SFX, no A4/A5. Was the 04-sauce layout of Nov 27 (V2 zooms, V3 punch, V4 split, V5 emotes, V6 nest),
+and before that punch V2 and the nest V5. Re-runs clear reFire's items on the old tracks: punch clears
+`refire:punch:` items on V2 and V3, sauce clears `refire:sauce:` items on V2-V5, Recaption removes a nest clip
+left on another track. Apply order after a layout move: Punch-ins, Sauce, Recaption.
+
+One track holds one thing at a time, so: a zoom is cut around the punches it shares V2 with (pieces shorter than
+0.5 s go; the overlap itself is the split comp on V3), and an emote that would land on a split is dropped
+(`sauce_log.md` says so). The nest's linked audio is removed (captions are silent; it took a track past A3).
+Anything on V1 is zoomed by V2; V3 and V4 are not. reFire edits only items it tagged.
 
 ### Tagging
 
 - Punch layers: project item named `refire_punch_adj` (one shared adjustment-layer project item, many track items).
-- Caption nest: sequence named `refire_captions`; its project item is the only V6 item reFire touches.
-- Sauce items: track items named `refire:sauce:<id>` (V2, V4, V5, A3).
+- Caption nest: sequence named `refire_captions`; its project item is the only V4 item reFire touches.
+- Sauce items: track items named `refire:sauce:<id>` (V2, V3, A3; a zoom cut around a punch is `<id>.1`, `<id>.2`, ...).
 - If track-item names are writable in the spike, also name each track item `refire:<feature>:<id>`.
 
 ## Shared module: facecam detector (`refire/facecam.py`)

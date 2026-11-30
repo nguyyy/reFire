@@ -424,13 +424,31 @@ no premiere open? `uv run python refire/ppro/preview.py` serves the same panel a
 `http://127.0.0.1:8090/` with a fake premiere and a replayed `make` (`?speed=120`,
 `?run=fail`), and reloads whenever a file in `refire/ppro/` changes. nothing real runs.
 
-**scope: clip selection + subtitling, nothing else.** premiere's extendscript
-cannot create text layers, cannot set keyframe easing, and has no documented
-transition api — so the zoom punches, emote overlays, sfx, section cards and
-music bed are the after effects half of reFire and are not built here. what you
-get is the tedious part: every chosen clip on **v1** in story order, dead air
-already cut (one trackitem per kept span — real cuts, no time remap), plus a
-**captions.srt** in the `reFire` bin to drag onto the timeline.
+the panel builds the cut and then dresses it in nguy's style, each button a python pass that
+decides and a thin `applyOps.jsx` that applies its `ops_<feature>.json` (idempotent: it clears its own
+tagged items, then re-creates them). track layout (nov 29):
+
+| track | what | button / verb |
+|---|---|---|
+| v1 | the cut, dead air already cut (one trackitem per kept span) | **build** / `refire make` |
+| v2 | facecam punch-ins + gameplay zooms (adjustment layers, hard cuts) | **punch-ins** / `refire punch`, **sauce** |
+| v3 | emotes / images, split-screen comps | **sauce** / `refire sauce` |
+| v4 | styled captions (`refire_captions` nest) | **recaption** / `refire caption` |
+| a1 | video audio | **build** |
+| a2 | music bed | you |
+| a3 | vine booms / sfx | **sauce** |
+
+- **punch-ins** (`docs/specs/01-punch.md`): one whole-cut claude call picks the bits nguy would punch,
+  taught by his finished edits with his punch layers marked. needs an adjustment layer named
+  `refire_punch_adj` in the project once. `refire punch bench` scores it on his own finals.
+- **sauce** (`docs/specs/04-sauce.md`): `refire sauce mine` learns booms, emotes and zooms from every
+  finished project; `refire sauce <run>` places them; `refire sauce eval <run>` learns from your fixes.
+- **captions** (`docs/specs/02-caption.md`): one animated mogrt per block inside the nest, ccstyle on it.
+- **thumbnails** (`docs/specs/03-thumb.md`): `refire thumb <run>`.
+- `refire preview <run>` renders the timeline with every reFire layer to an mp4, no premiere needed.
+
+after the layout moved, press **punch-ins**, then **sauce**, then **recaption**: each clears its items
+from the old tracks.
 
 **build** regenerates `captions.srt` (`python -m refire srt <manifest>`) at the
 current caption offset and then lays out a fresh `reFire cut N` sequence. the
@@ -485,13 +503,14 @@ python -m refire srt run\<vod>\<run>\ae\manifest.json --offset -0.15
 ## testing
 
 ```bash
-uv run pytest        # 379 tests, ~3s, no network and no gpu
+uv run pytest        # ~600 tests, ~10s, no network and no gpu
 ```
 
 ---
 
 ## architectural documentation
 
+- [feature specs](docs/specs/) — punch, caption, thumb, sauce (start at `00-shared.md`); spike results in [docs/spikes.md](docs/spikes.md).
 - [director pipeline](docs/director-pipeline.md) — how `make` turns a raw multi-hour vod
   into a titled, ordered set of clips: the scout pass, the story pass, casting, and the
   pacing audit. start here.

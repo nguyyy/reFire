@@ -54,9 +54,9 @@ def test_ops_tag_every_item_and_set_his_boom_level(tmp_path):
             return round(t * 60) * self.ticks_per_frame
     kept = [{"id": "b01", "type": "boom", "t": 1.0, "end": 2.25}, {"id": "e01", "type": "emote", "asset": "huhcat", "t": 1.0, "end": 2.4}]
     o = place.ops(kept, TM(), {"huhcat": tmp_path / "huhcat.mov"}, place.config())["ops"]
-    assert o[0] == {"op": "sauce_clear", "prefix": "refire:sauce:", "video": [1, 3, 4], "audio": [2]}
+    assert o[0] == {"op": "sauce_clear", "prefix": "refire:sauce:", "video": [1, 2, 3, 4], "audio": [2]}
     assert o[1]["audio"] and o[1]["track"] == 2 and abs(o[1]["level"] - 0.035481) < 1e-5 and o[1]["name"] == "refire:sauce:b01"
-    assert not o[2]["audio"] and o[2]["track"] == 4 and o[2]["file"].endswith("huhcat.mov") and int(o[2]["start"]) == 60 * 4233600000
+    assert not o[2]["audio"] and o[2]["track"] == 2 and o[2]["file"].endswith("huhcat.mov") and int(o[2]["start"]) == 60 * 4233600000
 
 
 def test_library_skips_screenshots_and_carries_moods():
@@ -165,3 +165,25 @@ def test_zoom_check_is_one_call_over_every_crop(tmp_path):
     got = place.verify_zooms([{"target": "the boss"}, {"target": "the 143k number"}], tmp_path, "m", "cli", ask)
     assert len(calls) == 1 and "zoom_1.jpg - target: the 143k number" in calls[0]
     assert got == {0: (True, ""), 1: (False, "UI only")}
+
+
+def test_zooms_cut_around_punches_on_v2_and_emotes_yield_to_splits():
+    assert place.outside(10.0, 16.0, [(11.0, 12.0), (15.8, 20.0)]) == [(10.0, 11.0), (12.0, 15.8)]
+    assert place.outside(10.0, 12.0, [(9.0, 11.8)]) == []                       # a 0.2 s sliver is gone
+    kept = [{"id": "z01", "type": "zoom", "t": 10.0, "end": 16.0, "scale": 1.5, "anchor": [0.5, 0.5]},
+            {"id": "s01", "type": "split", "t": 11.0, "end": 12.0},
+            {"id": "e01", "type": "emote", "t": 11.5, "end": 13.0}, {"id": "e02", "type": "emote", "t": 13.0, "end": 14.0}]
+    dropped = []
+    place.share_tracks(kept, dropped, [(11.0, 12.0)])
+    assert kept[0]["pieces"] == [(10.0, 11.0), (12.0, 16.0)]
+    assert [e["id"] for e in kept] == ["z01", "s01", "e02"] and "split" in dropped[0]["why"]
+
+    class TM:
+        ticks_per_frame = 1
+
+        def ticks(self, t):
+            return round(t * 10)
+    o = place.ops(kept[:1], TM(), {}, place.config())["ops"]
+    ins = [x for x in o if x["op"] == "insert_adjustment"]
+    assert [(x["v"], x["start"], x["end"], x["name"]) for x in ins] == [
+        (1, "100", "110", "refire:sauce:z01"), (1, "120", "160", "refire:sauce:z01.1")]

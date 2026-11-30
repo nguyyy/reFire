@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="run the judge on local Ollama (--model), no API spend")
     pu.add_argument("--model", default=DEFAULT_MODEL, help="Ollama model for --local-director")
 
-    ca = sub.add_parser("caption", help="styled captions: one MOGRT per block in the refire_captions nest (V5)")
+    ca = sub.add_parser("caption", help="styled captions: one MOGRT per block in the refire_captions nest (V4)")
     ca.add_argument("run_dir", help="the run dir holding ae/manifest.json")
     ca.add_argument("--timeline", default=None,
                     help="timeline.tsv dumped by the panel (default: beside the manifest)")

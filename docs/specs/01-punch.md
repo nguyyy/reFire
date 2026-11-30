@@ -168,7 +168,7 @@ Add Premiere's **Unsharp Mask** to each punch layer after Transform: Amount 50, 
 
 Ops, in order, applied by the thin .jsx:
 
-1. `clear_track`: remove every V2 track item whose project item is `refire_punch_adj`.
+1. `clear_track`: remove every V2 track item whose project item is `refire_punch_adj` and whose name starts `refire:punch:` (sauce's gameplay zooms share V2 and the item; Nov 29). Also on V3, where punches lived Nov 27-29.
 2. For each punch:
    - `insert_adjustment`: overwrite `refire_punch_adj` onto V2 at `t_in`, set the end to `t_out` (spike S1).
    - `add_effect Transform` (QE): Uniform Scale on, Scale Height = Scale Width = $100\,s$, Anchor Point = Position = `pin` (spike S2).

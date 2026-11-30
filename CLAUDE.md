@@ -43,12 +43,13 @@ order) then `01-punch.md`, `02-caption.md`, `03-thumb.md`. Spike results: `docs/
 Premiere assets in `refire/assets/premiere/`, thumbnail refs in `refire/thumb/refs/`, emotes in
 `refire/assets/emotes/`. Python decides, a thin idempotent .jsx applies `ops_<feature>.json`.
 
-**`refire sauce`** (`docs/specs/04-sauce.md`, `refire/sauce/`): booms (A3), emotes (V5), gameplay zooms (V2),
-split-screen (V4) in Nguy's style. `sauce mine` learns it from every @fye_er upload into `run/sauce/`
+**`refire sauce`** (`docs/specs/04-sauce.md`, `refire/sauce/`): booms (A3), emotes (V3), gameplay zooms (V2),
+split-screen (V3) in Nguy's style. `sauce mine` learns it from every @fye_er upload into `run/sauce/`
 (style_profile.json, exemplars.jsonl, style_report.md); `sauce <run>` places (sauce.json, sauce_log.md,
 ops_sauce.json); `sauce eval <run>` scores his review of it from the saved project and feeds his fixes back
 (`run/sauce_corrections.jsonl`); `sauce bench` scores sauce on his own finished edits (blind to their examples).
-Track layout since Nov 27: V2 zooms, V3 punch, V4 split, V5 emotes, V6 caption nest, A3 booms.
+Track layout since Nov 29 (00-shared): V2 punch + zooms (zooms cut around punches), V3 emotes + splits, V4 caption
+nest; A1 video audio, A2 music, A3 booms/SFX. Nothing on V5/V6 or A4/A5.
 
 Punch picks like Nguy since Nov 29 (`picker: spans`, 01-punch.md 5b): one whole-cut call, majority of 3 draws, sees
 his finished edits with his punch layers marked (`run/sauce/punch_examples.json`, rebuilt by `sauce mine`) and

@@ -2,8 +2,8 @@
 (punch-ins, sauce zooms / splits / emotes / booms, captions), for when Premiere isn't open.
 
 V1 comes from timeline.tsv (else the manifest), cut straight from the intra-frame DNxHR proxies, so the
-concat is frame-exact. Layers stack like the Premiere tracks: V2 zoom crop, V3 punch crop on top of that,
-V4 split comp, V5 emotes, captions last; booms mixed at their level.
+concat is frame-exact. Layers stack like the Premiere tracks: V2 zoom and punch crops (never at once), V3 split comps and
+emotes, captions last; booms mixed at their level.
 ponytail: approximates the Premiere look: hard-cut crops, plain white captions (not the MOGRT), foreign
 media and speed changes on V1 are skipped. Premiere stays the real check.
 """
@@ -20,7 +20,7 @@ VOL_0DB = 0.17782794
 
 
 def windows(run_dir: Path) -> list[tuple[float, float, float, float, float, float]]:
-    """(t0, t1, x, y, w, h) crops in frame px: sauce zooms first (V2), then punches (V3)."""
+    """(t0, t1, x, y, w, h) crops in frame px: sauce zooms, then punches (both V2)."""
     out = []
     sp = run_dir / "sauce.json"
     for e in json.loads(sp.read_text(encoding="utf-8"))["events"] if sp.exists() else []:
@@ -28,7 +28,7 @@ def windows(run_dir: Path) -> list[tuple[float, float, float, float, float, floa
             w, h = W / e["scale"], H / e["scale"]
             x = min(max(e["anchor"][0] * W - w / 2, 0), W - w)
             y = min(max(e["anchor"][1] * H - h / 2, 0), H - h)
-            out.append((e["t"], e["end"], x, y, w, h))
+            out += [(t0, t1, x, y, w, h) for t0, t1 in e.get("pieces", [(e["t"], e["end"])])]
     pp = run_dir / "punch.json"
     for p in json.loads(pp.read_text(encoding="utf-8"))["punches"] if pp.exists() else []:
         w, h = W / p["scale"], H / p["scale"]                     # scaled about the pinned corner
@@ -94,7 +94,7 @@ def render(run_dir, out: Path | None = None, encoder: str | None = None, log=pri
     sp = run_dir / "sauce.json"
     evs = json.loads(sp.read_text(encoding="utf-8"))["events"] if sp.exists() else []
     movs = sorted([e for e in evs if e["type"] in ("split", "emote") and e.get("file")],
-                  key=lambda e: (e["type"] == "emote", e["t"]))     # V4 splits under V5 emotes
+                  key=lambda e: (e["type"] == "emote", e["t"]))     # splits under emotes (share V3)
     booms = [(e["t"], e.get("level", 0.035481)) for e in evs if e["type"] == "boom"]
     boom_file = json.loads((run_dir / "ppro" / "ops_sauce.json").read_text(encoding="utf-8"))
     boom_file = next((o["file"] for o in boom_file["ops"] if o.get("audio") is True), None) if booms else None

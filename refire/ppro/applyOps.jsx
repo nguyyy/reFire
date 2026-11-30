@@ -214,7 +214,7 @@ var reFireOps = (function () {
             return n;
         },
         // one file on one track at op.start (op.end trims it), named, audio level set; it never
-        // overwrites a clip reFire didn't tag (a caption nest left on V5 from before the move, a hand edit)
+        // overwrites a clip reFire didn't tag (old punch-ins left on V3 from before the Nov 29 move, a hand edit)
         place_media: function (op) {
             var s = activate(MAIN), tr, i, c;
             if (op.audio) {
@@ -226,7 +226,7 @@ var reFireOps = (function () {
                 var cl = tr.clips[c];
                 if (Number(cl.start.ticks) < b && Number(cl.end.ticks) > a && String(cl.name).indexOf(op.prefix) !== 0) {
                     throw new Error("'" + cl.name + "' is on " + (op.audio ? "A" : "V") + (op.track + 1) +
-                                    " where sauce goes; move it (captions: re-run Recaption, they go to V6 now)");
+                                    " where sauce goes; move it (punch-ins: re-press Punch-ins first, they go to V2 now)");
                 }
             }
             var item = importOnce(op.file, op.bin);
@@ -309,7 +309,7 @@ var reFireOps = (function () {
             for (i = tr.clips.numItems - 1; i >= 0; i--) {
                 if (refersTo(tr.clips[i], nest.projectItem)) { found.push(tr.clips[i]); }
             }
-            // the nest moved (V5 -> V6, 04-sauce): a clip of it on any other track goes, with its linked audio
+            // the nest moved (V5 -> V6 -> V4, Nov 29): a clip of it on any other track goes, with its linked audio
             for (t = 0; t < m.videoTracks.numTracks; t++) {
                 if (t === op.v) { continue; }
                 for (i = m.videoTracks[t].clips.numItems - 1; i >= 0; i--) {
@@ -329,9 +329,9 @@ var reFireOps = (function () {
                 FRESH[op.nest] = true;
             }
             clip.end = T(end);
-            // its linked audio on main too: left long, it stretched main past the cut (smoke, Nov 23)
+            // its linked audio goes: captions are silent, and it took a track past A3 (Nguy: A1-A3 only, Nov 29)
             var linked = clip.getLinkedItems();
-            for (i = 0; linked && i < linked.numItems; i++) { linked[i].end = T(end); }
+            for (i = 0; linked && i < linked.numItems; i++) { if (linked[i].mediaType === "Audio") { linked[i].remove(false, false); } }
             return 1;
         },
         // ccStyle on the nest clip, only when that clip was just placed (new nest or restyle)

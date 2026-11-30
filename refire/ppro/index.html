@@ -370,16 +370,16 @@ fieldset:disabled .chk input:checked+.box{background:var(--mute);border-color:va
         <button class="btn" id="off_fwd" type="button" title="Captions later" aria-label="Captions later">+</button>
       </div></div>
     <div class="row"><label for="cap_mode">Caption style</label>
-      <select id="cap_mode" data-k="cap_mode" title="Styled: one caption MOGRT per line in the refire_captions nest on V5. Plain: an SRT caption track.">
-        <option value="styled">Styled (nest on V5)</option>
+      <select id="cap_mode" data-k="cap_mode" title="Styled: one caption MOGRT per line in the refire_captions nest on V4. Plain: an SRT caption track.">
+        <option value="styled">Styled (nest on V4)</option>
         <option value="srt">Plain SRT track</option>
       </select></div>
     <div class="row"><span class="k">Recaption</span>
       <button class="btn" id="recap" type="button" data-busy="Recaptioning">Recaption</button></div>
     <div class="row"><span class="k">Punch-ins</span>
-      <button class="btn" id="punch" type="button" data-busy="Punching" title="Facecam zooms on V3 from the current V1. Needs an adjustment layer named refire_punch_adj.">Punch-ins</button></div>
+      <button class="btn" id="punch" type="button" data-busy="Punching" title="Facecam zooms on V2 from the current V1. Needs an adjustment layer named refire_punch_adj.">Punch-ins</button></div>
     <div class="row"><span class="k">Sauce</span>
-      <button class="btn" id="sauce" type="button" data-busy="Saucing" title="Vine booms on A3 and emotes on V5 from the current V1, in Nguy's style (run `refire sauce mine` once first).">Sauce</button></div>
+      <button class="btn" id="sauce" type="button" data-busy="Saucing" title="Vine booms on A3 and emotes on V3 from the current V1, in Nguy's style (run `refire sauce mine` once first).">Sauce</button></div>
     <div class="row"><span class="k"></span>
       <label class="chk" title="One Claude call over names this stream hasn't taught reFire yet">
         <input type="checkbox" id="cap_fix" data-k="cap_fix"><i class="box"></i><span>Fix names with Claude</span></label></div>
@@ -915,7 +915,7 @@ function runRecap(btn) {
 // --- punch-ins ----------------------------------------------------------
 // Same handshake as recaption: dump V1, let `refire punch` decide, then apply the ops file
 // it wrote with the thin applyOps.jsx. Re-pressing after a re-cut replaces V2's reFire layers.
-// Sauce (04-sauce) uses the same handshake: booms on A3 and emotes on V5 from `refire sauce`.
+// Sauce (04-sauce) uses the same handshake: booms on A3 and emotes on V3 from `refire sauce`.
 function timelineThen(btn, what, next) {
     if (!manifest) { return; }
     if (!cp) { return note("err", what + " need Node, which this panel doesn't have. Rerun install.ps1."); }
@@ -932,7 +932,7 @@ function sauce() {
     timelineThen($("#sauce"), "Sauce", function (btn) {
         runPunch(btn, "sauce", "Finding booms and emotes", function (runDir) {
             applyOps(btn, runDir + "/ppro/ops_sauce.json", 150, "Applying sauce",
-                     "Booms on A3, emotes on V5 (sauce_log.md says why). Re-press after a re-cut.");
+                     "Booms on A3, emotes on V3 (sauce_log.md says why). Re-press after a re-cut.");
         });
     });
 }
@@ -1007,11 +1007,11 @@ function applyOps(btn, ops, chunk, label, doneText) {
 }
 
 function applyPunch(btn, ops) {
-    applyOps(btn, ops, 150, "Applying punch-ins", "Punch-ins on V3. Re-press after a re-cut.");
+    applyOps(btn, ops, 150, "Applying punch-ins", "Punch-ins on V2. Re-press after a re-cut.");
 }
 
 // Styled recaption: `refire caption` writes the captions as TTML caption tracks + ops_caption.json;
-// the applier rebuilds the refire_captions nest (its V5 clip and ccStyle stay), Premiere's
+// the applier rebuilds the refire_captions nest (its V4 clip and ccStyle stay), Premiere's
 // Upgrade Caption to Graphic converts them all at once, then each graphic gets its animation.
 function runCaption(btn) {
     var py = pyExe(), runDir = manifest.replace(/[\\/]ae[\\/]manifest\.json$/i, "");
@@ -1033,7 +1033,7 @@ function runCaption(btn) {
         if (code !== 0) { return failed(btn, "Captions failed (exit " + code + "). The log has the details."); }
         // 60 captions (one op each) per call; the upgrade step ends the setup call
         applyOps(btn, runDir + "/ppro/ops_caption.json", 60, "Captions",
-                 "Captions rebuilt in refire_captions (V6). Re-press after a re-cut.");
+                 "Captions rebuilt in refire_captions (V4). Re-press after a re-cut.");
     });
 }
 

@@ -27,7 +27,7 @@ DEFAULTS = {
     # spans: one whole-cut call marks his kind of bits (make_picker); phrases: the spec's per-phrase judge + score
     "picker": "spans", "votes": 3,
     "threshold": 0.60, "weights": {"judge": 0.5, "loud": 0.2, "chat": 0.15, "flags": 0.15},
-    "ocr": "auto", "sharpen": {"amount": 50, "radius": 1.0, "threshold": 0}, "track": 3,   # 04-sauce layout
+    "ocr": "auto", "sharpen": {"amount": 50, "radius": 1.0, "threshold": 0}, "track": 2,   # Nov 29 layout: V2, with sauce's zooms
     # not in the spec table, tunable per game: laugh score cut, ocr crop boxes (x0, y0, x1, y1)
     "laugh_threshold": 0.3,
     # Nov 28: he punches whole bits, quiet setup lines included, so a quiet phrase reaches the judge
@@ -914,10 +914,10 @@ def ops(punches: list[dict], tmap, cfg: dict) -> dict:
     """the tick-exact ops file the thin .jsx applies (idempotent: clear, then re-create)."""
     v = int(cfg["track"]) - 1
     sh = cfg["sharpen"]
-    out = [{"op": "clear_track", "v": v, "item": ADJ_ITEM}]
-    if v != 1:      # punches lived on V2 before 04-sauce moved them to V3: a re-run clears the old ones too,
-        # by name: sauce's gameplay zooms on V2 use the same adjustment layer item
-        out.append({"op": "clear_track", "v": 1, "item": ADJ_ITEM, "prefix": "refire:punch:"})
+    # by name: sauce's gameplay zooms share V2 and the adjustment layer item. punches were V2, then V3
+    # (Nov 27), V2 again (Nov 29): a re-run clears the other one too
+    out = [{"op": "clear_track", "v": t, "item": ADJ_ITEM, "prefix": "refire:punch:"}
+           for t in [v] + [t for t in (1, 2) if t != v]]
     for p in punches:
         a, b = tmap.ticks(p["t_in"]), tmap.ticks(p["t_out"])
         s100 = round(p["scale"] * 100, 2)

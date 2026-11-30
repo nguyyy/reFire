@@ -161,3 +161,13 @@ When done, write `MAKEOVER_REPORT.md` with:
 - Claude usage per run before vs. after
 - known limitations, especially Premiere-path limits
 - exactly how to use it day to day: `refire make …` → edit in Premiere using the markers → `refire learn <vod_id>`
+
+---
+
+## 5. Status (Nov 29)
+
+Phases A-I are done; results in `MAKEOVER_REPORT.md`. The second makeover (the editing half: punch-ins,
+captions, thumbnails, sauce) is specced in `docs/specs/` (`00-shared.md` first) with spike results in
+`docs/spikes.md`. Current Premiere layout: V1 cut, V2 punch-ins + gameplay zooms, V3 emotes/images +
+split-screens, V4 caption nest; A1 video audio, A2 music, A3 booms/SFX.
+

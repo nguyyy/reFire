@@ -1,7 +1,7 @@
 """`refire sauce eval <run_dir>` (04-sauce.md section 7): what Nguy kept of sauce's placements.
 
 Reads his saved Premiere project (read-only, like `refire learn`; the same data as a panel dump of
-V2-V5 + A3, without the panel): the exported sequence's booms and emotes. Ours carry their
+V2-V3 + A3, without the panel): the exported sequence's booms and emotes. Ours carry their
 `refire:sauce:<id>` clip names, so each placement is matched exactly:
 - kept: still there and moved < 3 frames (spec: that still counts as kept)
 - moved: still there, moved further (a fix)

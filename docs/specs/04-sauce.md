@@ -39,14 +39,15 @@ refire make  →  (optional hand re-cut in Premiere)  →  panel: dump V1 → ti
 | Track | Contents |
 |---|---|
 | V1 | reFire cut (untouched) |
-| V2 | gameplay punch-zoom adjustment layers |
-| V3 | facecam punch adjustment layers (existing `punch`) |
-| V4 | split-screen comp (only when V2 and V3 would overlap) |
-| V5 | emotes |
-| V6 | nested caption sequence (always on top, never scaled) |
+| V2 | facecam punch adjustment layers (existing `punch`) + gameplay punch-zoom adjustment layers |
+| V3 | emotes / images + split-screen comp (only when a zoom and a punch would overlap) |
+| V4 | nested caption sequence (always on top, never scaled) |
 | A1 | stream audio |
 | A2 | music bed |
-| A3 | vine booms |
+| A3 | vine booms / SFX |
+
+Nov 29 layout (Nguy; was V2 zooms, V3 punch, V4 split, V5 emotes, V6 nest). Zooms are cut around the punches
+they share V2 with, and an emote that would land on a split is dropped: 00-shared Track layout.
 
 ---
 
@@ -93,7 +94,7 @@ $$
 
 - **Different categories may stack.** Zoom + emote + boom on the same moment is good.
 - **Same category may not overlap.** No zoom on zoom, no two simultaneous booms, no two emotes on screen.
-- **Gameplay zoom + facecam punch at the same time** becomes a **split-screen**: mask the facecam out, mask the zoomed gameplay out, and place them side by side on V4 (layout TBD, §8).
+- **Gameplay zoom + facecam punch at the same time** becomes a **split-screen**: mask the facecam out, mask the zoomed gameplay out, and place them side by side on V3 (layout TBD, §8).
 
 ### 4.3 Gameplay punch-zoom ("jump cut" = hard cut to a zoomed region, not a time cut)
 
@@ -127,7 +128,7 @@ $$
 
 ### 4.6 Captions
 
-- Always on top (V6), never scaled by zooms, punches, or split-screen.
+- Always on top (V4), never scaled by zooms, punches, or split-screen.
 
 ### 4.7 Content
 
@@ -193,12 +194,12 @@ that frame (`FACE_BOX`, `GAME_BOX`). Hard cut in and out (his cards slide in), v
 ## 6. Premiere apply (panel side)
 
 - **Booms:** insert the vine boom asset on A3 at event time.
-- **Emotes:** pre-render each library emote once as a 2 s ProRes 4444 alpha clip with the fade (and any pop-in) **baked in**, then place it on V5. This avoids Premiere's keyframe-easing limits entirely.
+- **Emotes:** pre-render each library emote once as a 2 s ProRes 4444 alpha clip with the fade (and any pop-in) **baked in**, then place it on V3. This avoids Premiere's keyframe-easing limits entirely.
 - **Gameplay zooms:** adjustment layer on V2 with Transform keyframes for scale and position (tracking needs a key every N frames).
   - ⚠️ **Spike first:** confirm ExtendScript `setTimeVarying` / `addKey` / `setValueAtKey` on the Transform effect is reliable at this key density.
   - **Fallback:** render each tracking zoom as a short pre-cropped clip via ffmpeg and place it on V2. That's less editable, but still one delete to remove.
-- **Split-screen:** if Premiere masks prove painful from script, pre-render the comp with ffmpeg and place it on V4.
-- **Corrections dump:** after review, the panel dumps V2–V5 and A3 so the diff against `sauce.json` can be computed (§7).
+- **Split-screen:** if Premiere masks prove painful from script, pre-render the comp with ffmpeg and place it on V3.
+- **Corrections dump:** after review, the panel dumps V2–V3 and A3 so the diff against `sauce.json` can be computed (§7).
 
 ---
 

@@ -6,7 +6,7 @@
 
 Replace plain SRT captions in the Premiere path with Nguy's own caption look:
 - Every caption block is its own text clip with the **captionIn** animation (fade + short slide up, fade out), with motion blur.
-- All blocks live in a nested sequence, `refire_captions`, placed on main **V5**.
+- All blocks live in a nested sequence, `refire_captions`, placed on main **V4** (Nov 29 layout; was V5, then V6).
 - The **ccStyle** look (Drop Shadow, Edge Glow, Camera Shake) is applied **once to the nest clip**, not per block. The ccStyle preset was saved from a 284 s clip, which fits it having lived on a nest. One effect instance instead of hundreds is far faster, and the shake runs continuously instead of restarting per caption.
 
 `refire srt` (plain `captions.srt`) stays as it is.
@@ -112,8 +112,8 @@ Layers 1–4 (each becomes its own caption track, then its own graphics track ab
 
 `run/<vod_id>/ppro/ops_caption.json`, applied in chunks of 60 blocks per .jsx call (progress shown in the panel):
 
-1. `ensure_nest`: create `refire_captions` if missing, with the main sequence's settings (clone main and clear it, or create from a preset with no dialog; spike S5). Ensure exactly one V5 item on main referencing it, spanning the whole main sequence; extend its end if the main sequence grew.
-2. `style_nest`: only when the nest clip is newly created or `--restyle` is passed. QE-add Camera Shake, Drop Shadow, Edge Glow to the V5 nest clip in that order; set every named param from `ccStyle.prfpset`.
+1. `ensure_nest`: create `refire_captions` if missing, with the main sequence's settings (clone main and clear it, or create from a preset with no dialog; spike S5). Ensure exactly one V4 item on main referencing it, spanning the whole main sequence; extend its end if the main sequence grew.
+2. `style_nest`: only when the nest clip is newly created or `--restyle` is passed. QE-add Camera Shake, Drop Shadow, Edge Glow to the V4 nest clip in that order; set every named param from `ccStyle.prfpset`.
 3. `clear_nest`: remove every track item inside `refire_captions` except the anchor on V1, then the empty video tracks.
 4. `caption_tracks`: import `ppro/captions/layer_<k>.dfxp` (one TTML per layer, bottom first; font, size, color, outline and centering from the `caption:` keys) into a temp bin, `createCaptionTrack` each, delete the bin, lock the nest's video tracks (spike S8).
 5. `menu`: the applier stops; `refire/ppro/menu.py` focuses the nest's timeline, Select All, Graphics and Titles > Upgrade Caption to Graphic (decision R6), then focuses main again. The applier resumes.

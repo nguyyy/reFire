@@ -6,7 +6,7 @@ emote lands on its boom's frame, highest confidence first under the density ceil
 recent per-bin rates) and the 3-per-10-s soft cap, no two booms overlapping, one emote on screen
 (a newer one cuts the older short). Emotes are pre-rendered once as ProRes 4444 with the fade,
 scale and drop shadow baked in (spec 6), booms are the vine-boom file at his flat -14 dB (Nguy).
-Writes sauce.json, sauce_log.md, ppro/ops_sauce.json (V5 emotes, A3 booms, tagged refire:sauce:).
+Writes sauce.json, sauce_log.md, ppro/ops_sauce.json (V2 zooms, V3 emotes + splits, A3 booms, tagged refire:sauce:).
 """
 from __future__ import annotations
 
@@ -25,7 +25,9 @@ DEFAULTS = {"tau": 0.4, "density": 1.5, "cold_open": 60.0, "soft_cap": 3, "soft_
             "boom_len": 1.25, "boom_db": -14.0, "min_emote": 0.6, "size": [1920, 1080], "max_emote_h": 700,
             "zoom_len": [2.0, 7.0], "zoom_gap": 0.5}   # Nguy: zooms like his, 2-7 s; >= 0.5 s at 100% between (spec)
 PREFIX = "refire:sauce:"
-V_ZOOM, V_SPLIT, V_EMOTE, A_BOOM = 1, 3, 4, 2   # V2, V4, V5, A3 (00-shared track contract)
+V_ZOOM, V_SPLIT, V_EMOTE, A_BOOM = 1, 2, 2, 2   # V2 (with punch), V3, V3, A3 (00-shared, Nov 29 layout)
+V_OLD = [3, 4]                                  # V4 splits, V5 emotes before Nov 29: a re-run clears them
+MIN_PIECE = 0.5                                 # s; a zoom sliver left between punches reads as a glitch
 MAX_WORD_S = mine.MAX_WORD_S
 
 
@@ -320,18 +322,20 @@ def render_emote(src: Path, out: Path, height: int, hold: float, fade_end: float
 def ops(kept: list[dict], tmap, emote_files: dict, cfg: dict) -> dict:
     from ..punch import ADJ_ITEM, TRANSFORM
     level = round(VOL_0DB * 10 ** (cfg["boom_db"] / 20), 6)
-    out = [{"op": "sauce_clear", "prefix": PREFIX, "video": [V_ZOOM, V_SPLIT, V_EMOTE], "audio": [A_BOOM]}]
+    out = [{"op": "sauce_clear", "prefix": PREFIX, "video": sorted({V_ZOOM, V_SPLIT, V_EMOTE, *V_OLD}), "audio": [A_BOOM]}]
     for e in kept:
         a, b = tmap.ticks(e["t"]), tmap.ticks(e["end"])
         base = {"op": "place_media", "bin": "refire_sauce", "prefix": PREFIX, "name": f"{PREFIX}{e['id']}",
                 "start": str(a), "end": str(b)}
         if e["type"] == "zoom":                     # a hard cut to a static window (Nguy): punch's ops, centered
-            s100 = round(e["scale"] * 100, 2)
-            out += [{"op": "insert_adjustment", "id": e["id"], "v": V_ZOOM, "item": ADJ_ITEM, "start": str(a),
-                     "end": str(b), "name": f"{PREFIX}{e['id']}"},
-                    {"op": "add_effect", "v": V_ZOOM, "start": str(a), "effect": "Transform", "match": TRANSFORM,
-                     "params": [[0, e["anchor"]], [1, [0.5, 0.5]], [2, True], [3, s100], [4, s100], [5, 0], [6, 0],
-                                [7, 0], [8, 100], [9, True], [10, 0], [11, 0]]}]
+            s100 = round(e["scale"] * 100, 2)       # pieces: the zoom around the punches it shares V2 with
+            for k, (t0, t1) in enumerate(e.get("pieces", [(e["t"], e["end"])])):
+                a, b = tmap.ticks(t0), tmap.ticks(t1)
+                out += [{"op": "insert_adjustment", "id": e["id"], "v": V_ZOOM, "item": ADJ_ITEM, "start": str(a),
+                         "end": str(b), "name": f"{PREFIX}{e['id']}" + (f".{k}" if k else "")},
+                        {"op": "add_effect", "v": V_ZOOM, "start": str(a), "effect": "Transform", "match": TRANSFORM,
+                         "params": [[0, e["anchor"]], [1, [0.5, 0.5]], [2, True], [3, s100], [4, s100], [5, 0], [6, 0],
+                                    [7, 0], [8, 100], [9, True], [10, 0], [11, 0]]}]
         elif e["type"] == "split":                 # the pre-rendered comp over the zoom + punch overlap
             out.append({**base, "file": str(Path(e["file"]).resolve()), "audio": False, "track": V_SPLIT})
         elif e["type"] == "boom":
@@ -339,6 +343,29 @@ def ops(kept: list[dict], tmap, emote_files: dict, cfg: dict) -> dict:
         else:
             out.append({**base, "file": str(Path(emote_files[e["asset"]]).resolve()), "audio": False, "track": V_EMOTE})
     return {"version": 1, "feature": "sauce", "ticks_per_frame": tmap.ticks_per_frame, "ops": out}
+
+
+def outside(t0: float, t1: float, spans, min_len: float = MIN_PIECE) -> list[tuple[float, float]]:
+    """[t0, t1] minus the spans, pieces shorter than min_len gone."""
+    out, a = [], t0
+    for s0, s1 in sorted(spans):
+        if s1 > a and s0 < t1:
+            out.append((a, min(s0, t1)))
+            a = max(a, s1)
+    out.append((a, t1))
+    return [(round(x, 3), round(y, 3)) for x, y in out if y - x >= min_len]
+
+
+def share_tracks(kept: list[dict], dropped: list[dict], punches) -> None:
+    """Nov 29 layout: zooms share V2 with the punches (cut around them; the overlap is the split comp),
+    emotes share V3 with the splits (an emote over a split is dropped)."""
+    for e in kept:
+        if e["type"] == "zoom":
+            e["pieces"] = outside(e["t"], e["end"], punches)
+    sp = [e for e in kept if e["type"] == "split"]
+    for e in [e for e in kept if e["type"] == "emote" and any(s["t"] < e["end"] and e["t"] < s["end"] for s in sp)]:
+        kept.remove(e)
+        dropped.append({**e, "why": "a split-screen holds V3 then"})
 
 
 def counts(kept: list[dict]) -> str:
@@ -387,6 +414,7 @@ def run(run_dir, timeline=None, overrides: dict | None = None, model: str = "cla
     if not dry_run:
         localize(kept, dropped, run_dir, data["tmap"], log, model=model, backend=backend, ask=ask)
         kept += splits(kept, punches, run_dir, data["tmap"], log)
+        share_tracks(kept, dropped, punches)
         kept.sort(key=lambda e: e["t"])
     (run_dir / "sauce.json").write_text(json.dumps({"version": 1, "params": cfg, "events": kept}, indent=1,
                                                    ensure_ascii=False), encoding="utf-8")
