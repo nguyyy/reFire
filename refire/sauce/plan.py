@@ -2,12 +2,13 @@
 
 The run's live timeline (timeline.tsv, else the manifest) -> phrases in timeline time with the
 dialogue and audio signals punch already computes (loudness z, laughter, the exclamation lexicon,
-shouted words); s(t) ranks them. One director call reads the whole cut as numbered phrases, the
-strongest marked, with his nearest exemplars (run/sauce/exemplars.jsonl, by word overlap) and the
-closed emote library, and proposes {phrase, type, asset, confidence, reason}. One critic call
-re-checks every proposal against section 4 and "would Nguy delete this?". Chat stays out: the
-spec allows it only as a faint mood hint and the director already reads the line itself.
-The director also Reads frame sheets: 3 full frames around each starred phrase's end (face + game).
+shouted words). One director call reads the whole cut as numbered phrases with his nearest exemplars
+(run/sauce/exemplars.jsonl, by word overlap with the whole cut) and the closed emote library, told how
+many he'd place in each stretch of the video (his rate curve: he front-loads), and proposes
+{phrase, type, asset, confidence, reason}. Chat stays out: the spec allows it only as a faint mood hint.
+Off by default since the Nov 30 bench (see place.DEFAULTS): the critic call ("would Nguy delete this?")
+and frame sheets of the loudest phrases. Loudness/laughter stars pointed away from his picks (1 of his
+45 Dire Stygian events sat on a starred phrase) and the critic cut his picks as often as the wrong ones.
 """
 from __future__ import annotations
 
@@ -99,34 +100,58 @@ def sheets(run_dir, phr: list[dict], ids: set, root: Path) -> list[str]:
     return names
 
 
+def expected(prof: dict, ty: str, a: float, b: float) -> float:
+    """his expected count of a type in [a, b) s of a video: the rate curve, never below the body rate
+    (as place.cap: thin samples read 0 in some bins), the body rate past the curve."""
+    body = prof["rates"][ty]["body_per_min"]
+    curve = prof.get("curve", {}).get(ty, [])
+    n = sum(max(r["per_min"], body) * (min(b, r["t1"]) - max(a, r["t0"])) / 60
+            for r in curve if min(b, r["t1"]) > max(a, r["t0"]))
+    return n + body * max(0.0, b - max(a, curve[-1]["t1"] if curve else 0.0)) / 60
+
+
+WINDOWS = (0, 15, 60, 180)       # s; the size hint per stretch (he puts ~half his events in the first 3 min)
+
+
+def size_hint(prof: dict, total: float) -> str:
+    edges = [t for t in WINDOWS if t < total] + [total]
+    parts = []
+    for a, b in zip(edges, edges[1:]):
+        n = {ty: round(expected(prof, ty, a, b)) for ty in ("boom", "emote")}
+        parts.append(f"{int(a // 60)}:{int(a % 60):02d}-{int(b // 60)}:{int(b % 60):02d} about {n['boom']} booms + {n['emote']} emotes")
+    tot = {ty: round(expected(prof, ty, 0, total)) for ty in ("boom", "emote")}
+    return (f"This cut is {total / 60:.1f} min: Nguy would place about {tot['boom']} booms and {tot['emote']} emotes in it, "
+            f"front-loaded like all his edits: {'; '.join(parts)}. Propose about twice that in each stretch, best first, "
+            f"with honest confidences (the solver keeps the best).")
+
+
 def tokens(s: str) -> list[str]:
     return _TOK.findall(s.lower())
 
 
 def retrieve(rows: list[dict], queries: list[str], k: int = EXEMPLARS) -> list[dict]:
-    """exemplars sharing the rarest words with the queries (idf-weighted overlap), the best per
-    query first, then every library emote's best example, capped at k. ponytail: word overlap,
-    not embeddings; upgrade if the picks read off-topic."""
+    """each query's best exemplar by shared rare words (idf-weighted overlap), the strongest matches
+    first, plus every library emote's first example, k in all. ponytail: word overlap, not embeddings;
+    upgrade if the picks read off-topic."""
     if not rows:
         return []
     docs = [set(tokens(r["text"])) for r in rows]
     df = Counter(t for d in docs for t in d)
     idf = {t: math.log(len(docs) / n) for t, n in df.items()}
-    picked: list[int] = []
+    best = []
     for qy in queries:
-        qt = set(tokens(qy))
-        best = max(range(len(rows)), key=lambda i: sum(idf.get(t, 0) for t in qt & docs[i]))
-        if best not in picked:
-            picked.append(best)
-    for name in {r["asset"] for r in rows if r["type"] == "emote"}:
-        i = next(i for i, r in enumerate(rows) if r["type"] == "emote" and r["asset"] == name)
-        if i not in picked:
-            picked.append(i)
-    return [rows[i] for i in picked[:k]]
+        sc = [sum(idf.get(t, 0) for t in set(tokens(qy)) & d) for d in docs]
+        i = max(range(len(rows)), key=sc.__getitem__)
+        best.append((sc[i], i))
+    emo = [next(i for i, r in enumerate(rows) if r["type"] == "emote" and r["asset"] == name)
+           for name in dict.fromkeys(r["asset"] for r in rows if r["type"] == "emote")]
+    top = list(dict.fromkeys(i for s, i in sorted(best, key=lambda x: -x[0]) if s > 0))
+    top = [i for i in top if i not in emo][:max(0, k - len(emo))]
+    return [rows[i] for i in top + emo][:k]
 
 
-def transcript(phr: list[dict], mark: set) -> str:
-    """the cut as numbered phrases: p<id> [m:ss.s] (signals) text, strong ones starred."""
+def transcript(phr: list[dict], mark: set = frozenset()) -> str:
+    """the cut as numbered phrases: p<id> [m:ss.s] (signals) text, marked ones starred."""
     out = []
     for p in phr:
         f = p["f"]
@@ -166,8 +191,8 @@ What Nguy does (measured on his uploads):
 - Nothing for filler, read-aloud quest text, stat lists, chat reading, donation/sub alerts, unless the
   moment itself is funny or out of pocket. Everything on stream is fair game, teammates and friends too.
 
-You get the cut as numbered phrases (p<id> [m:ss] text). Starred phrases have strong loudness /
-laughter / exclamation signals; anything can qualify, starred or not. You also get examples of what
+You get the cut as numbered phrases (p<id> [m:ss] text, loudness / laughter / exclamation signals in
+brackets; his picks rarely follow loudness, read the line). You also get examples of what
 Nguy did (the event sat at [*] in the transcript). Propose events on the phrase whose END is the hit.
 A phrase may get both a boom and an emote. confidence = how sure you are Nguy would keep it (0-1).
 
@@ -247,14 +272,16 @@ def marked(phr: list[dict]) -> set:
 
 
 def direct(data: dict, prof: dict, library: list[dict], exemplars: list[dict], model: str = "claude-opus-5",
-           backend: str = "cli", ask=None, sheet_names=(), cwd=None, negatives=(), log=print) -> list[dict]:
-    """director (+ one corrective retry) then critic -> [{phrase, type, asset, confidence, reason, critic}].
-    sheet_names: frame sheets in cwd (sheets()) the director Reads first. negatives: placements Nguy
-    deleted on earlier runs (evaluate.load_corrections), shown to both calls."""
+           backend: str = "cli", ask=None, sheet_names=(), cwd=None, negatives=(), critic: bool = False,
+           log=print) -> list[dict]:
+    """director (+ one corrective retry), then the critic if asked -> [{phrase, type, asset, confidence,
+    reason, critic, director_confidence}]. sheet_names: frame sheets in cwd (sheets()) the director Reads
+    first; their phrases are starred. negatives: placements Nguy deleted on earlier runs
+    (evaluate.load_corrections), shown to both calls."""
     Out, Critic = _models()
     phr = data["phrases"]
-    mark = marked(phr)
-    ex = retrieve(exemplars, [p["text"] for p in phr if p["id"] in mark])
+    mark = marked(phr) if sheet_names else set()
+    ex = retrieve(exemplars, [p["text"] for p in phr])
     ex_txt = "\n".join(f"- [{r['type']}{':' + str(r['asset']) if r['type'] == 'emote' else ''}] {r['text']}"
                        + (f"  (why: {r['why']})" if r.get("why") else "") for r in ex if r["type"] in ("boom", "emote"))
     look = (f"\n\nFrame sheets (Read every one first; each row is one starred phrase at 1 s before its end, its end, "
@@ -262,10 +289,7 @@ def direct(data: dict, prof: dict, library: list[dict], exemplars: list[dict], m
     neg = "\n".join(f"- [{r['type']}{':' + str(r['asset']) if r.get('asset') else ''}] {r['text']}"
                     + (f"  (it was proposed because: {r['reason']})" if r.get("reason") else "") for r in negatives)
     neg = f"\n\nNguy DELETED these on earlier videos (don't repeat the pattern):\n{neg}" if neg else ""
-    mins = data.get("total", 0) / 60
-    want = {ty: round(prof["rates"][ty]["body_per_min"] * mins) for ty in ("boom", "emote")}
-    size = (f"\n\nThis cut is {mins:.1f} min: Nguy would place about {want['boom']} booms and {want['emote']} emotes in it. "
-            f"Propose about twice that, best first, with honest confidences (the solver keeps the best).")
+    size = "\n\n" + size_hint(prof, data.get("total", 0))
     user = (f"Video: {json.dumps(data['context'], ensure_ascii=False)}\n\nWhat Nguy did before:\n{ex_txt}{neg}\n\n"
             f"The cut:\n{transcript(phr, mark)}{look}{size}")
     sys_p = system(prof, library)
@@ -279,8 +303,10 @@ def direct(data: dict, prof: dict, library: list[dict], exemplars: list[dict], m
                     Out, model, backend, "sauce director", ask, see)
         evs = [e for e in (x.model_dump() for x in out.events) if not problems([e], ids, names)]
     log(f"[sauce] director: {len(evs)} proposals")
-    if not evs:
-        return []
+    for e in evs:
+        e["director_confidence"] = e["confidence"]           # kept so the bench can tell what the critic adds
+    if not evs or not critic:
+        return evs
     by = {p["id"]: p for p in phr}
     words = [w for p in phr for w in p["words"]]
 
@@ -295,7 +321,6 @@ def direct(data: dict, prof: dict, library: list[dict], exemplars: list[dict], m
     for i, e in enumerate(evs):
         v = verdicts.get(i)
         e["critic"] = v.note if v else ""
-        e["director_confidence"] = e["confidence"]           # kept so the bench can tell what the critic adds
         # both have to believe it: the critic can only lower the director's confidence or drop it
         e["confidence"] = 0.0 if v and not v.keep else round(min(e["confidence"], v.confidence if v else e["confidence"]), 3)
     log(f"[sauce] critic kept {sum(e['confidence'] > 0 for e in evs)} of {len(evs)}")

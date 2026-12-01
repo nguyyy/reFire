@@ -5,8 +5,8 @@ the project as a timeline.tsv), so the cut is exactly the one he polished. Sauce
 video's own exemplars, and its booms and emotes are scored against his on the same cut:
 - strict: same type within 3 frames (the spec's "kept")
 - loose: same type within 0.5 s (the moment was right, the frame was off)
-A = matched / (placed + missed). The director + critic proposals are cached per video, so sweeping tau
-afterwards costs no calls. ponytail: four videos, booms + emotes only (his zooms are four in all).
+A = matched / (placed + missed). The director proposals and the critic's verdicts on them are cached per
+video, so sweeping tau (rows "critic <tau>" = with the critic, off by default) afterwards costs no calls. ponytail: four videos, booms + emotes only (his zooms are four in all).
 """
 from __future__ import annotations
 
@@ -36,6 +36,8 @@ def his_cut(project: Path, out: Path) -> tuple[Path | None, list[dict], Path | N
     if not runs:
         return None, [], 0.0
     run_dir = Path(max(runs, key=runs.get))
+    if not (run_dir / "ae" / "manifest.json").exists():     # run folder lost on this pc: nothing to bench on
+        return None, [], 0.0
     out.mkdir(parents=True, exist_ok=True)
     tsv = out / "timeline.tsv"
     rows = [f"{i['media']}\t{i['src_in']:.6f}\t{i['src_out']:.6f}\t{i['t']:.6f}\t{i['end']:.6f}"
@@ -65,6 +67,7 @@ def score(placed: list[dict], his: list[dict], tol: float) -> dict:
 
 def run(out: Path = OUT, refresh: bool = False, model: str = "claude-opus-5", backend: str = "cli", log=print) -> Path:
     from . import evaluate, place, plan
+    cfg = place.config()
     prof = json.loads((mine.OUT / "style_profile.json").read_text(encoding="utf-8"))
     exemplars = [json.loads(x) for x in (mine.OUT / "exemplars.jsonl").read_text(encoding="utf-8").splitlines()]
     corpus = [v for v in json.loads((mine.OUT / "corpus.json").read_text(encoding="utf-8")) if v.get("project")]
@@ -83,26 +86,26 @@ def run(out: Path = OUT, refresh: bool = False, model: str = "claude-opus-5", ba
         else:
             blind = [r for r in exemplars if r.get("video") != v["key"]] + added       # never its own examples
             lib = place.library(prof, blind)
-            names = plan.sheets(run_dir, data["phrases"], plan.marked(data["phrases"]), d)
+            names = plan.sheets(run_dir, data["phrases"], plan.marked(data["phrases"]), d) if cfg["frames"] else []
             evs = plan.direct(data, prof, lib, blind, model=model, backend=backend, sheet_names=names, cwd=d,
-                              negatives=negatives, log=log)
+                              negatives=negatives, critic=True, log=log)
             cache.write_text(json.dumps(evs, indent=1, ensure_ascii=False), encoding="utf-8")
         phrases = {p["id"]: p for p in data["phrases"]}
         per[v["key"]] = {"title": v["title"], "his": his, "runs": {}}
-        for src in ("confidence", "director_confidence"):          # with the critic, and the director alone
+        for src in ("director_confidence", "confidence"):          # the director alone (default), with the critic
             evs_s = [{**e, "confidence": e.get(src, e["confidence"])} for e in evs]
             for tau in TAUS:
                 kept, _ = place.solve(evs_s, phrases, prof, place.config({"tau": tau}), total=data["total"],
                                       cuts=data["tmap"].cuts())
                 kept = [e for e in kept if e["type"] in ("boom", "emote")]
-                key = tau if src == "confidence" else f"director {tau}"
+                key = tau if src == "director_confidence" else f"critic {tau}"
                 per[v["key"]]["runs"][key] = {"strict": score(kept, his, 3 / 60), "loose": score(kept, his, LOOSE)}
         log(f"[sauce bench] {v['key']}: {len(evs)} proposals, his {len(his)} booms/emotes")
     L = ["# Sauce bench", "", "His 4 finished edits, each on his own final V1, sauce blind to that video's examples.",
          "A = matched / (placed + missed). strict = within 3 frames, loose = within 0.5 s.", "",
          "| tau | placed | his | matched (loose) | A loose | A strict | precision loose | recall loose |",
          "|---|---|---|---|---|---|---|---|"]
-    for tau in [*TAUS, *(f"director {t}" for t in TAUS)]:
+    for tau in [*TAUS, *(f"critic {t}" for t in TAUS)]:
         tot = {k: sum(p["runs"][tau]["loose"][k] for p in per.values()) for k in ("placed", "his", "matched", "missed")}
         strict = sum(p["runs"][tau]["strict"]["matched"] for p in per.values())
         den = tot["placed"] + tot["missed"]

@@ -56,10 +56,17 @@ def graph(wins, overlays: list[tuple[float, float]], booms: list[tuple[float, fl
     """the filter_complex: input 0 = V1 concat, 1..n = overlay movs, n+1 = the boom file (if any)."""
     f = [f"[0:v]scale={W}:{H},setsar=1,fps={fps:g}[v0]"]
     v = "v0"
-    for i, (a, b, x, y, w, h) in enumerate(wins):
-        f.append(f"[{v}]split[{v}a][{v}b];[{v}b]crop={w:.0f}:{h:.0f}:{x:.0f}:{y:.0f},scale={W}:{H},setsar=1[z{i}];"
-                 f"[{v}a][z{i}]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[w{i}]")
-        # ponytail: crops every frame (slow, ~3x realtime); a trim on the branch queues raw frames until RAM runs out
+    # one crop branch per crop SIZE, its x/y picked per frame: a branch per window ran every frame for every
+    # punch (20 punches = 20 full-frame scales a frame, the Nov 30 crawl). a trim on a branch queues raw frames
+    # until RAM runs out, so the branches still run every frame; same-size windows never overlap (V2)
+    groups: dict[tuple[int, int], list] = {}
+    for a, b, x, y, w, h in wins:
+        groups.setdefault((round(w), round(h)), []).append((a, b, x, y))
+    for i, ((w, h), ws) in enumerate(groups.items()):
+        pos = lambda k: "".join(f"if(between(t,{s[0]:.3f},{s[1]:.3f}),{s[k]:.0f}," for s in ws) + "0" + ")" * len(ws)  # noqa: E731
+        on = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b, _, _ in ws)
+        f.append(f"[{v}]split[{v}a][{v}b];[{v}b]crop=w={w}:h={h}:x='{pos(2)}':y='{pos(3)}',scale={W}:{H},setsar=1[z{i}];"
+                 f"[{v}a][z{i}]overlay=0:0:enable='{on}'[w{i}]")
         v = f"w{i}"
     for i, (a, b) in enumerate(overlays, 1):
         f.append(f"[{i}:v]setpts=PTS-STARTPTS+{a:.3f}/TB[o{i}];[{v}][o{i}]overlay=0:0:eof_action=pass[x{i}]")
@@ -109,7 +116,7 @@ def render(run_dir, out: Path | None = None, encoder: str | None = None, log=pri
         cmd += ["-i", str(Path(e["file"]).resolve())]
     if booms and boom_file:
         cmd += ["-i", boom_file]
-    cmd += ["-filter_complex_script", "graph.txt", "-map", "[vout]", "-map", "[aout]", "-c:v", enc,
+    cmd += ["-/filter_complex", "graph.txt", "-map", "[vout]", "-map", "[aout]", "-c:v", enc,
             *(["-preset", "p4", "-cq", "23"] if enc == "h264_nvenc" else ["-preset", "veryfast", "-crf", "21"]),
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", str(out)]
     log(f"[preview] {len(tmap.ours())} V1 clips, {len(windows(run_dir))} crops, {len(movs)} overlays, "

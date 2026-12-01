@@ -14,7 +14,16 @@ from pathlib import Path
 import numpy as np
 
 SR = 16000
-BOOM_FILE = Path.home() / "Desktop" / "editing pack" / "sfx" / "actualSFXPackCurated" / "pops" / "vine-boom.mp3"
+_D = Path.home() / "Desktop"
+
+
+def _first(*ps: Path) -> Path:
+    """the first path that exists (his pack sits at Desktop/editing pack on one pc, Desktop/editor on another)."""
+    return next((p for p in ps if p.exists()), ps[0])
+
+
+BOOM_FILE = _first(*(d / "sfx" / "actualSFXPackCurated" / "pops" / "vine-boom.mp3"
+                     for d in (_D / "editing pack", _D / "editor")))
 BOOM_HEAD = 0.6            # s of the file matched: the hit + body, which survive a trim or a fade out
 BOOM_MIN = 0.5             # normalized correlation a boom clears (tuned in mine.validate)
 BOOM_SEP = 0.4             # s; two hits closer than this are one
@@ -75,7 +84,7 @@ def booms(path_or_audio, thr: float = BOOM_MIN, sr: int = SR) -> list[tuple[floa
 
 # --------------------------------------------------------------------------- emotes
 
-EMOTE_DIR = Path.home() / "Desktop" / "editing pack" / "icons" / "emote"   # his curated emotes
+EMOTE_DIR = _first(_D / "editing pack" / "icons" / "emote", _D / "editor" / "editing pack" / "icons" / "emote")   # his curated emotes
 EMOTE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 FW, FH = 480, 270                                            # frames are matched at this size
 HEIGHTS = (56, 80, 110, 150)                                 # displayed emote heights at 270p (his: ~200-600 px at 1080p)

@@ -19,11 +19,14 @@ from ..learn.prproj import TICKS
 from . import detect, mine
 from .project import VOL_0DB
 
-# tau 0.4 (was 0.6, Nov 29 bench): A is flat 0.09-0.12 at every tau, and 0.4 lands booms at his rate (45 vs his 42
-# over his 4 edits; 0.6 placed 22), the style distance of spec 7.3
-DEFAULTS = {"tau": 0.4, "density": 1.5, "cold_open": 60.0, "soft_cap": 3, "soft_window": 10.0, "earned": 0.9,
+# tau 0.5 (Nov 30 bench, rate-curve hint, no stars, no critic; 2 edits): places 61 vs his 53 (0.4: 70) at A 0.107;
+# 0.6 scores A 0.143 but places 35. Was 0.4 on Nov 29, 0.6 before. ponytail: 11-12 matches decide it, re-bench as edits grow
+DEFAULTS = {"tau": 0.5, "density": 1.5, "cold_open": 60.0, "soft_cap": 3, "soft_window": 10.0, "earned": 0.9,
             "boom_len": 1.25, "boom_db": -14.0, "min_emote": 0.6, "size": [1920, 1080], "max_emote_h": 700,
-            "zoom_len": [2.0, 7.0], "zoom_gap": 0.5}   # Nguy: zooms like his, 2-7 s; >= 0.5 s at 100% between (spec)
+            "zoom_len": [2.0, 7.0], "zoom_gap": 0.5,   # Nguy: zooms like his, 2-7 s; >= 0.5 s at 100% between (spec)
+            # Nov 30 bench: the critic halved recall at flat precision; frames of the loudest phrases steered the
+            # director to moments he doesn't sauce. Both off (flip here to compare; `sauce bench` always scores the critic too).
+            "critic": False, "frames": False}
 PREFIX = "refire:sauce:"
 V_ZOOM, V_SPLIT, V_EMOTE, A_BOOM = 1, 2, 2, 2   # V2 (with punch), V3, V3, A3 (00-shared, Nov 29 layout)
 V_OLD = [3, 4]                                  # V4 splits, V5 emotes before Nov 29: a re-run clears them
@@ -382,7 +385,8 @@ def log_md(kept: list[dict], dropped: list[dict], cfg: dict) -> str:
           f"\"{e['text']}\" - {e['reason']}" + (f" / critic: {e['critic']}" if e.get("critic") else "") for e in kept]
     L += ["", "## Dropped", ""]
     L += [f"- {stamp(e['t'])} {e['type']}{what(e)} ({e['confidence']:.2f}) "
-          f"\"{e['text']}\" - {e['why']}" for e in sorted(dropped, key=lambda e: e["t"])]
+          f"\"{e['text']}\" - {e['why']}" + (f" / critic: {e['critic']}" if e.get("critic") else "")
+          for e in sorted(dropped, key=lambda e: e["t"])]
     return "\n".join(L) + "\n"
 
 
@@ -404,9 +408,9 @@ def run(run_dir, timeline=None, overrides: dict | None = None, model: str = "cla
     data = plan.load(run_dir, timeline, log=log)
     lib = library(prof, exemplars)
     root = run_dir / "sauce"
-    names = [] if ask else plan.sheets(run_dir, data["phrases"], plan.marked(data["phrases"]), root)
+    names = plan.sheets(run_dir, data["phrases"], plan.marked(data["phrases"]), root) if cfg["frames"] and not ask else []
     evs = plan.direct(data, prof, lib, exemplars, model=model, backend=backend, ask=ask, sheet_names=names,
-                      cwd=root, negatives=negatives, log=log)
+                      cwd=root, negatives=negatives, critic=cfg["critic"], log=log)
     pj = run_dir / "punch.json"
     punches = [(p["t_in"], p["t_out"]) for p in json.loads(pj.read_text(encoding="utf-8"))["punches"]] if pj.exists() else []
     kept, dropped = solve(evs, {p["id"]: p for p in data["phrases"]}, prof, cfg, total=data["total"],

@@ -88,8 +88,15 @@ def test_direct_retries_once_and_the_critic_can_only_lower_or_drop():
         texts.append(text)
         return Out.model_validate(next(answers))
 
-    evs = plan.direct(data, prof, lib, [], ask=ask, log=lambda *a: None)
+    evs = plan.direct(data, prof, lib, [], ask=ask, critic=True, log=lambda *a: None)
     assert "not in the library" in texts[1] and [e["confidence"] for e in evs] == [0.9, 0.0]
+
+
+def test_size_hint_follows_his_rate_curve_not_the_body_rate():
+    prof = {"rates": {"boom": {"body_per_min": 1.0}, "emote": {"body_per_min": 0.0}},
+            "curve": {"boom": [{"t0": 0, "t1": 60, "per_min": 6.0}, {"t0": 60, "t1": 120, "per_min": 0.0}], "emote": []}}
+    assert plan.expected(prof, "boom", 0, 600) == 6.0 + 1.0 + 8.0              # front-loaded bin, floor, then body
+    assert "0:00-0:15 about 2 booms" in plan.size_hint(prof, 600)
 
 
 def test_log_lists_placed_and_dropped_with_reasons():
