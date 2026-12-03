@@ -66,3 +66,16 @@ def test_bake_handles_unicode_and_quotes(tmp_path):
 def test_patch_blob_refuses_unknown_text():
     with pytest.raises(mogrt.LintError):
         mogrt.patch_blob(b"\0" * 64, "nope", "x")
+
+
+def test_a_missing_template_font_resolves_to_the_installed_release_of_the_same_face(tmp_path):
+    fonts = {"Coolvetica-Regular": "Coolvetica", "Coolvetica-Italic": "Coolvetica", "Cambria-Regular": "Cambria"}
+    assert mogrt.resolve_font("CoolveticaRg-Regular", fonts) == "Coolvetica-Regular"     # this pc vs Nguy's
+    assert mogrt.resolve_font("Coolvetica-Regular", fonts) == "Coolvetica-Regular"
+    assert mogrt.resolve_font("Conneqt-Regular", fonts) is None
+    mogrt._FONTS = fonts
+    try:
+        t = mogrt.use_installed_fonts(mogrt.load(CLEAN), log=lambda *a: None)
+        assert t.fonts == ["Coolvetica-Regular"] and "Coolvetica-Regular" in _text_at_ref(_blob(mogrt.load(mogrt.bake(t, "hi", tmp_path))))
+    finally:
+        mogrt._FONTS = None

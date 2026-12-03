@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import dataclasses
 import gzip
 import hashlib
 import io
@@ -63,13 +64,92 @@ def load(path, text_param: str = "TextLayer") -> Template:
     raise LintError(f"{path.name}: no text control named {text_param!r}")
 
 
-def _font_installed(ps_name: str) -> bool:
-    """loose: the postscript family (CoolveticaRg-Regular -> coolveticarg) prefixes a font file name."""
-    fam = re.sub(r"[^a-z0-9]", "", ps_name.split("-")[0].lower())
-    dirs = [Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts",
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"]
-    return any(re.sub(r"[^a-z0-9]", "", f.stem.lower()).startswith(fam)
-               for d in dirs if d.is_dir() for f in d.iterdir())
+def font_names(data: bytes) -> tuple[str, str] | None:
+    """(postscript name, family) from an OpenType/TrueType file's name table (ids 6 and 1)."""
+    if len(data) < 12 or data[:4] not in (b"OTTO", b"\x00\x01\x00\x00", b"true"):
+        return None
+    got: dict[int, str] = {}
+    for k in range(struct.unpack_from(">H", data, 4)[0]):
+        tag, _, off, _ = struct.unpack_from(">4sIII", data, 12 + 16 * k)
+        if tag != b"name":
+            continue
+        n, strs = struct.unpack_from(">H", data, off + 2)[0], off + struct.unpack_from(">H", data, off + 4)[0]
+        for r in range(n):
+            plat, _, lang, nid, ln, so = struct.unpack_from(">6H", data, off + 6 + 12 * r)
+            if nid in (1, 6) and nid not in got and (plat, lang) in ((3, 0x409), (1, 0)):
+                got[nid] = data[strs + so:strs + so + ln].decode("utf-16-be" if plat == 3 else "latin-1", "replace")
+    return (got[6], got[1]) if 6 in got and 1 in got else None
+
+
+_FONTS: dict[str, str] | None = None
+
+
+def installed_fonts() -> dict[str, str]:
+    """postscript name -> family of every font Windows has, machine-wide and per-user."""
+    global _FONTS
+    if _FONTS is None:
+        _FONTS = {}
+        for d in (Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts",
+                  Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"):
+            for f in (d.iterdir() if d.is_dir() else []):
+                if f.suffix.lower() in (".otf", ".ttf"):
+                    try:
+                        got = font_names(f.read_bytes())
+                    except (OSError, struct.error):
+                        got = None
+                    if got:
+                        _FONTS[got[0]] = got[1]
+    return _FONTS
+
+
+def _font_installed(name: str) -> bool:
+    """a postscript name (what Premiere matches, e.g. CoolveticaRg-Regular) or a family (Coolvetica)."""
+    fonts = installed_fonts()
+    return name in fonts or name in fonts.values()
+
+
+def _key(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def resolve_font(ps_name: str, fonts: dict[str, str] | None = None) -> str | None:
+    """the installed postscript name for `ps_name`: itself, else the same style of a family naming the
+    same face (Typodermic ships Coolvetica Regular as CoolveticaRg-Regular in one release and
+    Coolvetica-Regular in another: Nguy's caption MOGRT vs this pc's font, Dec 1)."""
+    fonts = installed_fonts() if fonts is None else fonts
+    if ps_name in fonts:
+        return ps_name
+    fam, _, style = ps_name.partition("-")
+    best = []
+    for ps, family in fonts.items():
+        f2, _, s2 = ps.partition("-")
+        hit = max((len(_key(x)) for x in (f2, family) if len(_key(x)) >= 5 and _key(fam).startswith(_key(x))), default=0)
+        if hit and _key(s2) == _key(style):
+            best.append((hit, ps))
+    return max(best)[1] if best else None
+
+
+def use_installed_fonts(t: Template, log=print) -> Template:
+    """the template pointed at the installed release of each font it names but Windows lacks
+    (Premiere matches the exact postscript name and flags anything else missing)."""
+    xml, fonts = t.xml, list(t.fonts)
+    for i, f in enumerate(fonts):
+        new = resolve_font(f)
+        if not new or new == f:
+            continue
+        raw = struct.pack("<I", len(f.encode("utf-8"))) + f.encode("utf-8")
+
+        def swap(m, f=f, new=new, raw=raw):
+            blob = base64.b64decode(m.group(2).strip())
+            return m.group(1) + base64.b64encode(patch_blob(blob, f, new)).decode() + m.group(3) if raw in blob else m.group(0)
+        xml = re.sub(r'(<StartKeyframeValue Encoding="base64"[^>]*>)([^<]+)(<)', swap, xml)
+        fonts[i] = new
+        log(f"[mogrt] {t.path.name}: font {f} isn't installed, using {new}")
+    if fonts == t.fonts:
+        return t
+    d = copy.deepcopy(t.definition)
+    d.setdefault("usedFontsLocalized", {})["en_US"] = fonts
+    return dataclasses.replace(t, xml=xml, definition=d)
 
 
 def lint(t: Template, seq_fps: float | None = None) -> list[str]:
@@ -134,7 +214,7 @@ def _with_text(t: Template, text: str) -> bytes:
 
 def bake(t: Template, text: str, out_dir) -> Path:
     """<out_dir>/<hash>.mogrt holding `text` (reused when the same text comes back)."""
-    key = hashlib.sha1(f"{t.path.name}\0{len(t.files['project.prgraphic'])}\0{text}".encode("utf-8")).hexdigest()[:12]
+    key = hashlib.sha1(f"{t.path.name}\0{len(t.files['project.prgraphic'])}\0{text}\0{','.join(t.fonts)}".encode("utf-8")).hexdigest()[:12]
     out = Path(out_dir) / f"{key}.mogrt"
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)

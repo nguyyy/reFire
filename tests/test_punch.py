@@ -31,7 +31,7 @@ def judge(cands):
 
 
 # the per-phrase path at the spec's first-guess caps (defaults moved to his measured style + spans, Nov 29)
-SPEC = {"picker": "phrases", "min_gap": 4.0, "coverage_window_max": 0.25, "coverage_total_max": 0.20}
+SPEC = {"picker": "phrases", "min_gap": 4.0, "min_len": 0.5, "laugh_min_len": 1.0, "scale": 2.10, "coverage_window_max": 0.25, "coverage_total_max": 0.20}
 
 
 def run(words, laughs=(), loud=(), spans=None, face=lambda p: 1.0, cams=None, cfg=None, total=300.0):
@@ -353,3 +353,37 @@ def test_vote_keeps_a_split_most_draws_made():
 def test_a_punch_on_the_first_line_never_starts_before_zero():
     punches, _ = run(say("OH SHIT", 0.0))
     assert punches and punches[0]["t_in"] == 0.0
+
+
+def test_punches_ease_in_creep_and_ease_out_like_his_preset():
+    ks = punch.ease_keys(7.3, 2.0, 60)
+    v = dict(ks)
+    assert ks[0] == (0.0, 100.0) and ks[-1] == (7.3, 100.0) and max(v.values()) == pytest.approx(200, abs=0.6)
+    at = lambda t: next((a, b) for a, b in zip(ks, ks[1:]) if a[0] <= t <= b[0])          # noqa: E731
+    lo, hi = at(punch.EASE_IN)
+    assert 189 <= lo[1] + (hi[1] - lo[1]) * (punch.EASE_IN - lo[0]) / (hi[0] - lo[0]) <= 191   # 190 after 0.883 s
+    short = punch.ease_keys(1.7, 2.0, 60)                       # both ramps squeezed into 1.7 s
+    peak = max(range(len(short)), key=lambda i: short[i][1])
+    assert short[-1] == (1.7, 100.0) and all(a[1] <= b[1] for a, b in zip(short[:peak], short[1:peak + 1]))
+
+
+def test_a_hidden_face_inside_a_picked_bit_stays_in_and_short_punches_hold():
+    # Dec 1: holding a figure up to the cam hid his face mid-bit and split it into 1.0 s and 0.7 s punches
+    words = (say("look at this", 10, emph=False) + say("hes in a gym outfit bro", 11.5, emph=False)
+             + say("look at this", 14, emph=False) + say("nice", 60, emph=False))
+
+    def pick(rows):
+        ids = {r["text"]: r["id"] for r in rows}
+        first = min(r["id"] for r in rows if r["text"] == "look at this")
+        last = max((r for r in rows if r["text"] == "look at this"), key=lambda r: r["t0"])["id"]
+        return [{"first": first, "last": last, "why": "shows the figure"}, {"first": ids["nice"], "last": ids["nice"]}]
+
+    tm = TimelineMap([Span(0, 300.0, "A.mov", OFF, OFF + 300.0, OFF)], 4233600000)
+    phr = punch.phrases(punch.timeline_words(sorted(words, key=lambda w: w["start"]), tm), tm)
+    sig = punch.Signal([])
+    feats = {p["id"]: punch.features(p, sig, sig, [], ()) for p in phr}
+    punches, _ = punch.analyze(phr, feats, pick, lambda p: 0.0 if "gym" in p["text"] else 1.0,
+                               {0: CAM}, [], tm, 300.0, punch.config(), sig)
+    assert [p["text"] for p in punches][0] == "look at this / hes in a gym outfit bro / look at this"
+    nice = punches[1]                                   # a one-word pick held to his few-word length
+    assert nice["t_out"] - nice["t_in"] == pytest.approx(punch.config()["min_hold"], abs=0.01)

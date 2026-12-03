@@ -324,7 +324,8 @@ def run(run_dir, timeline=None, overrides: dict | None = None, words_per_line: i
         b["keys"], b["interp"], b["k"] = block_keys(L, rs, t_intro, t_outro, effect.duration, fps,
                                                     cfg["easing"])
     # the nest's end marker: an empty-text graphic (an empty nest can't be placed, S5)
-    anchor = str(mogrt.bake(mogrt.load(cfg["mogrt"], cfg["mogrt_text_param"]), " ", out_dir).resolve()).replace("\\", "/")
+    tpl = mogrt.use_installed_fonts(mogrt.load(cfg["mogrt"], cfg["mogrt_text_param"]), log=log)
+    anchor = str(mogrt.bake(tpl, " ", out_dir).resolve()).replace("\\", "/")
     scaled = sum(b["k"] < 1 for b in blocks)
     if scaled:
         log(f"[caption] {scaled} short block(s) got a squeezed intro/outro (anim_scaled in the review)")

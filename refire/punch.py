@@ -19,10 +19,13 @@ import numpy as np
 from .subtitles import MAX_WORD_S
 
 DEFAULTS = {
-    "scale": 2.10, "min_scale": 1.50, "preroll": 0.10, "postroll": 0.10, "snap_to_cut": 0.40,
+    # Dec 1 (Nguy: "too abrupt, back to full screen too fast"): his punches ease in to 95% of the peak, creep to
+    # the peak (200%), ease out (EASE); the spec's flat 210% hard cut read abrupt. 95% of his are >= 2.2 s
+    # (min 1.36): a 0.7 s punch can't hold an ease, so min_len 2.0 (was 0.5)
+    "scale": 2.00, "min_scale": 1.50, "preroll": 0.10, "postroll": 0.10, "snap_to_cut": 0.40, "ease": True,
     # min_gap / coverage caps from his 4 finished edits (Nov 29): gaps down to 2.6 s, up to 73% of the first
     # minute and 36% of a whole video punched (spec first guesses were 4.0 s / 25% / 20%)
-    "merge_gap": 2.0, "min_gap": 2.5, "min_len": 0.5, "laugh_min_len": 1.0, "soft_long": 6.0,
+    "merge_gap": 2.0, "min_gap": 2.5, "min_len": 2.0, "laugh_min_len": 2.0, "soft_long": 6.0, "min_hold": 3.4,
     "coverage_window": 60.0, "coverage_window_max": 0.80, "coverage_total_max": 0.40,
     # spans: one whole-cut call marks his kind of bits (make_picker); phrases: the spec's per-phrase judge + score
     "picker": "spans", "votes": 3,
@@ -347,12 +350,15 @@ def max_scale(box: list[float], p: list[float], cap: float) -> float:
 
 # --------------------------------------------------------------------------- whole pass
 
-def _span_cands(phr, feats, survivors, pick, cuts, tmap, boxes, cfg, dropped) -> list[dict]:
+def _span_cands(phr, feats, survivors, pick, cuts, tmap, boxes, cfg, dropped, hidden=frozenset(),
+                total=None) -> list[dict]:
     """picker: spans. the picker sees every phrase (a bit's setup lines are context); each picked span becomes
-    one candidate per run of usable phrases (a no-face or straddling phrase inside it splits it)."""
+    one candidate per run of usable phrases (a straddling or no-facecam phrase inside it splits it). hidden:
+    no-face phrases on a usable facecam; inside a span with his face elsewhere they stay in (Dec 1: holding the
+    Xiao figure up to the cam hid his face and split "look at this ... I got Xiao" into 1.0 s and 0.7 s punches).
+    A run still shorter than min_hold is held that long (hold())."""
     order = sorted(phr, key=lambda p: p["t0"])
     idx = {p["id"]: i for i, p in enumerate(order)}
-    ok = {p["id"] for p in survivors}
     spans = pick([{"id": p["id"], "text": p["text"], "t0": p["t0"], "t1": p["t1"], "src_t0": p["src_t0"],
                    "src_t1": p["src_t1"], "features": feats[p["id"]]} for p in order])
     cands, picked = [], set()
@@ -366,15 +372,19 @@ def _span_cands(phr, feats, survivors, pick, cuts, tmap, boxes, cfg, dropped) ->
                 "parts": [{"id": q["id"], "t0": q["t0"], "t1": q["t1"], "score": 1.0} for q in run],
                 "snapped_to_cut": snapped, "laugh_only": False}
 
+    ok0 = {p["id"] for p in survivors}
     for s in spans:
         if s.get("first") not in idx or s.get("last") not in idx:
             continue
         i, j = sorted((idx[s["first"]], idx[s["last"]]))
+        inside = order[i:j + 1]
+        ok = ok0 | ({p["id"] for p in inside if p["id"] in hidden} if any(p["id"] in ok0 for p in inside) else set())
         run = []
-        for p in order[i:j + 1] + [None]:
+        for p in inside + [None]:
             if p is not None and p["id"] in ok and p["id"] not in picked:
                 run.append(p)
                 picked.add(p["id"])
+                dropped.pop(p["id"], None)             # a hidden face bridged
                 feats[p["id"]].update(category="picked", worthy=1.0, score=1.0, reason=s.get("why", ""))
             elif run:                      # timing() still ends it at a cut into another facecam
                 cands.append(cand(run, s.get("why", "")))
@@ -382,7 +392,30 @@ def _span_cands(phr, feats, survivors, pick, cuts, tmap, boxes, cfg, dropped) ->
     for p in survivors:
         if p["id"] not in picked:
             dropped[p["id"]] = "not_picked"
-    return cands
+    return hold(cands, cuts, tmap, boxes, cfg, total)
+
+
+def hold(cands: list[dict], cuts, tmap, boxes: dict, cfg: dict, total=None) -> list[dict]:
+    """a punch shorter than min_hold (his few-word punches: 3.4 s median, up to 14 s while he shows something
+    to the cam) runs on that long, stopping at a cut into another facecam, the video's end, or the next punch
+    (touching it when the gap left would be too small to keep both: space() merges them)."""
+    out = sorted(cands, key=lambda c: c["t_in"])
+    for k, c in enumerate(out):
+        if c["t_out"] - c["t_in"] >= cfg["min_hold"]:
+            continue
+        end = c["t_in"] + cfg["min_hold"]
+        for x in sorted(x for x in cuts if c["t_out"] <= x < end):
+            left, right = tmap.timeline_to_source(x - 1e-3), tmap.timeline_to_source(x)
+            if not (left and right and iou(boxes.get(left[0]), boxes.get(right[0])) >= 0.8):
+                end = x
+                break
+        if total:
+            end = min(end, total)
+        if k + 1 < len(out):
+            nxt = out[k + 1]["t_in"]
+            end = nxt if nxt - end < cfg["min_gap"] else min(end, nxt)
+        c["t_out"] = round(max(c["t_out"], end), 4)
+    return out
 
 
 def analyze(phr: list[dict], feats: dict, judge, face, cams: dict, cuts: list[float], tmap,
@@ -420,7 +453,8 @@ def analyze(phr: list[dict], feats: dict, judge, face, cams: dict, cuts: list[fl
 
     cands = []
     if cfg["picker"] == "spans":
-        cands = _span_cands(phr, feats, survivors, judge, cuts, tmap, boxes, cfg, dropped)
+        cands = _span_cands(phr, feats, survivors, judge, cuts, tmap, boxes, cfg, dropped,
+                            hidden={i for i, r in dropped.items() if r == "no_face"}, total=total)
         survivors = []
     elif reading and survivors:
         flags = reading(survivors)
@@ -910,10 +944,44 @@ def _chat(manifest: dict) -> tuple[Path | None, float]:
     return (p if p.exists() else None), float(m.group(1)) if m else 0.0
 
 
+# his punch preset (Dire Stygian's Transform Scale keys, the same handles on every punch): 100 -> 190 in
+# 0.883 s, shooting out fast and settling; a slow creep to 200; 200 -> 100 easing into rest. raw prproj
+# fields after the value: interp, then [_, speed in, influence in, speed out, influence out]. the outro
+# lasts his median ramp_out (style_profile punch.ramp_out, 0.95 s); values scale to each punch's peak
+EASE = ((100.0, ["0", "0", "0.33333333333333331", "11.330344183040323", "0.58686555498509674"]),
+        (190.0, ["0", "0", "1", "1.190476190476242", "0.16666666666666666"]),
+        (200.0, ["0", "0", "0.33333333333333331", "-3.8949329643058661", "0.72662956767348807"]),
+        (100.0, ["0", "0", "0.6799770339566038", "0", "0.16666666666666666"]))
+EASE_IN, EASE_OUT = 0.883, 0.95
+
+
+def ease_keys(length: float, peak: float, fps: float) -> list[tuple[float, float]]:
+    """his eased punch over `length` s as linear Transform scale keys (scripting can't set bezier
+    handles: sampled per frame, then thinned to within 0.5%, like captions). A punch shorter than
+    both ramps squeezes them (his 1.7 s punch: 0.25 s in, 0.32 s out)."""
+    from .caption import _simplify, curve
+    from .ppro.prfpset import Key
+    k = min(1.0, length / (EASE_IN + EASE_OUT))
+    hold = max(1e-6, length - (EASE_IN + EASE_OUT) * k)          # the creep, real seconds
+    f = curve([Key(t, v, 5, tg) for t, (v, tg) in zip((0.0, EASE_IN, EASE_IN + hold, EASE_IN + hold + EASE_OUT), EASE)])
+
+    def his_t(t):                                  # block time -> his clock: the ramps squeezed by k, the creep not
+        if t <= EASE_IN * k:
+            return t / k
+        if t >= length - EASE_OUT * k:
+            return EASE_IN + hold + (t - (length - EASE_OUT * k)) / k
+        return EASE_IN + (t - EASE_IN * k)
+    n = max(2, round(length * fps))
+    pts = [(length * i / n, 100 + (f(his_t(length * i / n)) - 100) * (peak * 100 - 100) / 100) for i in range(n + 1)]
+    return [(round(t, 6), round(v, 3)) for t, v in _simplify(pts, 0.5)]
+
+
 def ops(punches: list[dict], tmap, cfg: dict) -> dict:
     """the tick-exact ops file the thin .jsx applies (idempotent: clear, then re-create)."""
+    from .timeline_map import TICKS
     v = int(cfg["track"]) - 1
     sh = cfg["sharpen"]
+    fps = TICKS / tmap.ticks_per_frame
     # by name: sauce's gameplay zooms share V2 and the adjustment layer item. punches were V2, then V3
     # (Nov 27), V2 again (Nov 29): a re-run clears the other one too
     out = [{"op": "clear_track", "v": t, "item": ADJ_ITEM, "prefix": "refire:punch:"}
@@ -927,7 +995,9 @@ def ops(punches: list[dict], tmap, cfg: dict) -> dict:
             {"op": "add_effect", "v": v, "start": str(a), "effect": "Transform", "match": TRANSFORM,
              # every param explicit: QE's Transform defaults differ from the preset's (S7)
              "params": [[0, p["pin"]], [1, p["pin"]], [2, True], [3, s100], [4, s100], [5, 0], [6, 0],
-                        [7, 0], [8, 100], [9, True], [10, 0], [11, 0]]},
+                        [7, 0], [8, 100], [9, True], [10, 0], [11, 0]],
+             **({"keys": [[3, ks], [4, ks]], "interp": 0} if cfg.get("ease") and
+                (ks := ease_keys((b - a) / TICKS, p["scale"], fps)) else {})},
             {"op": "add_effect", "v": v, "start": str(a), "effect": "Unsharp Mask", "match": UNSHARP,
              "params": [[1, sh["amount"]], [2, sh["radius"]], [3, sh["threshold"]]]},
         ]
