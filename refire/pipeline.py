@@ -201,6 +201,11 @@ def _ensure_embeddings(chunks, run_dir):
     return out
 
 
+UNITS_MAP_NOTE = ("(story units: one line per whole thought; `+Ns` is its length. Every segment you pick plays"
+                  " whole thoughts: it can't start or stop inside one, so it grows to the thoughts it touches."
+                  " Budget with these lengths: fewer, whole beats, not many trimmed ones.)" + chr(10))
+
+
 def make(
     vod_id,
     brief: str | None,
@@ -253,7 +258,8 @@ def make(
     trim: bool = False,        # intra-clip filler trim (refire/trim.py, local llm), off by default
     lessons: bool = False,     # past finished edits as few-shot pairs in director + critic
     critics: bool = False,     # structured continuity/payoff/filler/dropoff critics (claude)
-    story: str = "default",    # "units": clip edges on whole thoughts (refire/story; off, see docs/storymaking)
+    story: str = "default",    # "units": whole thoughts, budget by dropping whole thoughts (refire/story; off)
+    outline_path: str | None = None,  # cast this saved outline_raw.json: no director, no review
     critic_effort: str = "low",   # those critics' effort -- they edit spans, they don't plan
     crossfade: float = 0.015,  # de-pop fade at every cut (rough render + AE), 0 = hard cuts
     lcut: bool = False,        # rough render: a shouted line's audio runs under the next shot
@@ -367,7 +373,13 @@ def make(
         try:
             from . import director, narrative
             report(0.60, "writing story outline")
-            smap = perception.moment_map(words, audio_z=audio_z)
+            units = None
+            if story == "units":
+                from .story import units as story_units
+                units = story_units.load(run_dir, words)
+            smap = perception.moment_map(words, audio_z=audio_z, units=units)
+            if units is not None:
+                smap = UNITS_MAP_NOTE + smap
             (out_dir / "map_v2.txt").write_text(smap, encoding="utf-8")
             map_tok = len(smap) // 4   # ~4 chars/token, rough but fine for sizing
             print(f"[director] stream map ~{map_tok // 1000}k tokens, "
@@ -419,7 +431,10 @@ def make(
                 # the card is idle while claude thinks, load the cast scorer now instead of
                 # paying its cold load after the director returns
                 threading.Thread(target=warm_scorer, args=(model,), daemon=True).start()
-            ol = (director.outline_local(director_input, brief, title, duration_s,
+            if outline_path:            # a saved outline (outline_raw.json): cast it, no director, no review
+                ol = director.Outline.model_validate_json(Path(outline_path).read_text(encoding="utf-8"))
+                print(f"[director] outline from {outline_path} ({len(ol.beats)} beats), no review")
+            ol = ol if outline_path else (director.outline_local(director_input, brief, title, duration_s,
                                          model=model, style=style, pace=pace,
                                          stack=stack, keep_build=keep_build)
                   if local_director
@@ -436,7 +451,7 @@ def make(
             report(0.66, "casting beats")
             review_log: list[dict] = []
             score_cache: dict = {}   # beats the critic leaves alone aren't re-scored
-            rounds = 0 if local_director else max(0, review_rounds)
+            rounds = 0 if (local_director or outline_path) else max(0, review_rounds)
             for rnd in range(rounds + 1):
                 sections, outline_log, warning = narrative.cast(
                     ol, embed_chunks, words, duration_s, model=model, tol=tol,
@@ -444,7 +459,7 @@ def make(
                     # so the durations the critic and trimmer see are what actually renders
                     deadspace=deadspace, silence_pad=silence_pad, voiced=voiced,
                     order=order, snap=snap, stack=stack, truncate=truncate,
-                    score_cache=score_cache)
+                    score_cache=score_cache, story=story, units=units)
                 clock.lap(f"cast {rnd + 1}")
                 if outline_log.get("dropped"):
                     print("[cast] dropped for budget: "
@@ -482,6 +497,8 @@ def make(
                           f"keeping current cut")
                     break
             if sections:
+                # the outline as cast (after review edits): `make --outline` re-casts exactly this
+                (out_dir / "outline_raw.json").write_text(ol.model_dump_json(indent=1), encoding="utf-8")
                 outline_log["rounds"] = len(review_log)
                 outline_log["review"] = review_log
                 (out_dir / "outline.json").write_text(
@@ -569,24 +586,6 @@ def make(
                                effort=critic_effort, trace=out_dir / "trace")
         print(f"[critics] {clog['rounds']}")
         clock.lap("critics")
-
-    if story == "units":
-        # every clip edge on a thought edge: starts pulled back through what they depend on, ends run on
-        # through what depends on them (refire/story/assemble.py, mode closure). teasers untouched
-        from .story import assemble, units as story_units
-        us = story_units.load(run_dir, words)
-        n = 0
-        for sec in sections:
-            if sec.get("title") == "Cold Open":
-                continue
-            for c in sec["clips"]:
-                (got,), ch = assemble.resnap([{"i": 0, "start": c["start"], "end": c["end"]}], us, "closure",
-                                             [(-1e9, 1e9)])
-                if ch:
-                    c["start"], c["end"] = got["start"], got["end"]
-                    c.pop("keep", None)
-                    n += 1
-        print(f"[story] units: {n} clip(s) moved onto thought edges")
 
     report(0.90, "selecting clips")
     flat_clips = [clip for sec in sections for clip in sec["clips"]]

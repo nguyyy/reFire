@@ -193,9 +193,13 @@ def main(argv: list[str] | None = None) -> None:
                     help="point AE at the raw VOD instead of cutting all-intra (DNxHR LB) "
                          "clip proxies -- skips the transcode, but AE previews far slower")
     mk.add_argument("--story", choices=["default", "units"], default="default",
-                    help="units: every clip edge on a whole thought (starts pulled back through the setup "
-                         "they need, ends run on through what follows from them). Off by default: on the "
-                         "learned edits it moved edges you had left alone (docs/storymaking/ITERATIONS.md)")
+                    help="units: whole thoughts only -- the director sees thought lengths, every kept span grows "
+                         "to the thoughts it touches, and the cut lands within +-10%% of --duration by "
+                         "dropping whole beats, then whole aside thoughts. Off by default "
+                         "(docs/storymaking/ITERATIONS.md)")
+    mk.add_argument("--outline", default=None,
+                    help="cast this saved outline_raw.json (from an earlier run) instead of calling the "
+                         "director: no director, no review. For a fair A/B of two casts of one outline")
     mk.add_argument("--proxy-pad", type=float, default=None,
                     help="seconds of head room in each clip proxy, so a start can be pulled earlier "
                          "in the editor (default 15; was 2 before Dec 12). ~0.4 GB of DNxHR SQ per clip "
@@ -707,7 +711,7 @@ def main(argv: list[str] | None = None) -> None:
                        emotes=not args.no_emotes, sfx=not args.no_sfx,
                        deadspace=not args.no_deadspace and knobs.get("deadspace", True),
                        cards=not args.no_cards and knobs.get("cards", True),
-                       proxy=not args.no_proxy, proxy_pad=args.proxy_pad, story=args.story,
+                       proxy=not args.no_proxy, proxy_pad=args.proxy_pad, story=args.story, outline_path=args.outline,
                        caption_fix=not args.no_caption_fix,
                        boundary=bool(pick(args.boundary, "boundary", False)),
                        trim=bool(pick(args.trim, "trim", False)),

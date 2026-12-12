@@ -21,6 +21,23 @@ from . import align, diff, lessons
 
 STAGES = ("boundary", "trim", "critics", "markers")
 
+# editing effort (story makeover): what each fix costs at the editing desk, not in footage seconds.
+# ponytail: a hand heuristic, not measured -- deleting a whole clip is a select + ripple delete whatever
+# its length; extending an edge means rewatching what you reveal; a trim needs only a scrub to the
+# point. calibrate against the stopwatch minutes in docs/storymaking/EVAL.md
+EFFORT = {"dropped": (8.0, 0.0), "start_early": (6.0, 0.25), "end_late": (6.0, 0.25),
+          "start_late": (8.0, 1.5), "end_early": (8.0, 1.5), "interior_cut": (10.0, 1.0),
+          "restored": (10.0, 1.5), "added": (12.0, 1.5), "merged": (6.0, 0.0), "reordered": (15.0, 0.0)}
+
+
+def effort(records: list[dict]) -> float:
+    """seconds of editing a cut's fixes take: per fix a fixed cost + rewatch/scrub time (EFFORT)."""
+    t = 0.0
+    for r in records:
+        c, per_s = EFFORT.get(r.get("label"), (6.0, 0.5))
+        t += c + per_s * abs(float(r.get("delta_s") or 0.0))
+    return round(t, 1)
+
 
 def rekeep(clips, words, voiced, changed) -> list[dict]:
     """Recompute `keep` (compress_silence, as build_manifest would) for changed clips."""
@@ -76,7 +93,8 @@ def score_vod(d: dict, stages=(), run_root="run", vods_dir="vods",
                              marker_threshold=marker_threshold)
     res = diff.diff(prop, d["final"], ctx)
     out = {"vod": d["vod"], "proposal_from": "manifest arg" if manifest
-           else d.get("proposal_from", "manifest"), **res["summary"], "stage_log": log}
+           else d.get("proposal_from", "manifest"), **res["summary"], "stage_log": log,
+           "effort_s": effort(res["records"])}
     if "markers" in stages:
         from ..markers import marker_score
         out["markers"] = marker_score([m for c in prop for m in c.get("markers", [])],
@@ -95,6 +113,7 @@ def _mean(xs):
 def overall(per: list[dict]) -> dict:
     keys = ("total", "boundary", "interior_cut", "dropped", "added")
     out = {k: round(sum(p["fix_cost"][k] for p in per), 1) for k in keys}
+    out["effort_s"] = round(sum(p.get("effort_s", 0.0) for p in per), 1)
     out["counts"] = {lab: sum(p["counts"][lab] for p in per) for lab in diff.LABELS}
     errs = [abs(e[s]) for p in per for e in p["boundary_error"] for s in ("start", "end")]
     out["mean_abs_boundary_err"] = _mean(errs)
@@ -131,21 +150,25 @@ def table(cur: dict, prev: dict | None, base: dict | None) -> str:
                 return p["fix_cost"]["total"]
         return None
 
-    head = f"{'vod':<24}{'fix_cost':>10}{'prev':>10}{'baseline':>10}{'dropped':>9}{'added':>7}"
+    head = f"{'vod':<24}{'fix_cost':>10}{'prev':>10}{'baseline':>10}{'dropped':>9}{'added':>7}{'effort*':>9}"
     lines = [f"eval {cur['stamp']}  stages={','.join(cur['stages']) or 'none'}"
              f"  tag={cur.get('tag') or '-'}", head, "-" * len(head)]
     rows = [(p["vod"], p) for p in cur["per_vod"]] + [("OVERALL", None)]
     for vod, p in rows:
         if p:
             v, dr, ad = p["fix_cost"]["total"], p["counts"]["dropped"], p["counts"]["added"]
+            ef = p.get("effort_s", "-")
             pv, bv = fc(prev, vod), fc(base, vod)
         else:
             v, dr, ad = (cur["overall"]["total"], cur["overall"]["counts"]["dropped"],
                          cur["overall"]["counts"]["added"])
+            ef = cur["overall"].get("effort_s", "-")
             pv = prev["overall"]["total"] if prev else None
             bv = base["overall"]["total"] if base else None
         lines.append(f"{vod:<24}{v:>10}{str(pv if pv is not None else '-'):>10}"
-                     f"{str(bv if bv is not None else '-'):>10}{dr:>9}{ad:>7}")
+                     f"{str(bv if bv is not None else '-'):>10}{dr:>9}{ad:>7}{str(ef):>9}")
+    lines.append("* effort: estimated editing seconds (a heuristic, learn/evaluate.EFFORT; deletes cost a fixed "
+                 "time, extensions cost rewatch time)")
     mk = cur["overall"].get("markers")
     if mk:
         lines.append(f"markers: {mk['per_video']}/video, precision {mk['precision']} "

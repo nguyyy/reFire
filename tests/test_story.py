@@ -34,3 +34,39 @@ def test_closure_moves_an_edge_onto_the_whole_thought_and_cold_opens_stay():
     prop = [{"i": 0, "start": 2.3, "end": 2.95, "section": "A"}, {"i": 1, "start": 2.3, "end": 2.95, "section": "Cold Open"}]
     out, ch = assemble.resnap(prop, us, "closure", [(-1e9, 1e9)])
     assert ch == {0} and out[0]["start"] < 0.1 and out[0]["end"] > 9.0 and out[1]["start"] == 2.3
+
+
+def _u(i, t0, t1, text="it went in", dep=None):
+    return {"id": i, "t0": t0, "t1": t1, "text": text, "dep": dep, "closed": True, "opener": ""}
+
+
+def test_whole_grows_spans_to_the_thoughts_they_touch_and_merges():
+    from refire.story import budget
+    us = [_u(0, 0.0, 4.0), _u(1, 5.0, 9.0, "so then it broke", dep=0), _u(2, 20.0, 24.0), _u(3, 25.0, 30.0)]
+    assert budget.whole([[6.0, 7.0], [21.0, 22.0]], us) == [[-0.1, 9.15], [19.9, 24.15]]
+
+
+def test_fit_drops_weak_beats_then_aside_thoughts_never_protected_roles():
+    from refire.story import budget
+    us = [_u(0, 10.0, 14.0, "thanks for the 19 months chat"), _u(1, 15.0, 40.0, "the real bit")]
+
+    def dur(segs):
+        return sum(b - a for a, b in segs)
+    beats = [{"title": "hook", "role": "hook", "score": 1.0, "segments": [[0.0, 9.0]]},
+             {"title": "esc", "role": "escalation", "score": 2.0, "segments": [[10.0, 40.0]]},
+             {"title": "esc2", "role": "escalation", "score": 1.0, "segments": [[50.0, 80.0]]},
+             {"title": "climax", "role": "climax", "score": 0.5, "segments": [[90.0, 120.0]]}]
+    for b in beats:
+        b["dur"] = dur(b["segments"])
+    kept, dropped, struck = budget.fit([dict(b) for b in beats], 60.0, us, dur)
+    assert [b["title"] for b in dropped] == ["esc2"]                  # weakest escalation, protected roles stay
+    assert struck and struck[0]["text"].startswith("thanks")          # then the aside thought, whole
+    assert 60.0 * 0.9 <= sum(b["dur"] for b in kept) <= 60.0 * 1.1
+    esc = next(b for b in kept if b["title"] == "esc")
+    assert esc["segments"] == [[14.1, 40.0]]          # the aside whole, the bit untouched
+
+
+def test_units_map_lines_carry_whole_thought_lengths():
+    from refire import perception
+    us = [_u(0, 546.2, 558.0, "NO WAY dude that was it")]
+    assert perception.moment_map([], units=us) == "[546s +12s] NO WAY dude that was it"

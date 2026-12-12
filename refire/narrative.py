@@ -346,7 +346,8 @@ def cast(outline, chunks, words: list[dict], target_s: float,
          voiced=None,   # transcribe.speech_regions, renderer must get the same list
          # style machinery (see styles.py), all defaults are identity so an unstyled cast is unchanged
          order: str = "chrono", snap: str = "sentence", stack: int = 0,
-         truncate: float = 0.3, score_cache: dict | None = None):
+         truncate: float = 0.3, score_cache: dict | None = None,
+         story: str = "default", units: list[dict] | None = None):
     """Outline -> (sections, outline_log, warning).
 
     Primary path: the director chose explicit in/out timestamps per beat, so we just snap
@@ -432,6 +433,10 @@ def cast(outline, chunks, words: list[dict], target_s: float,
                 else:
                     spans.append([x, y])
             spans = _one_moment(spans, getattr(beat, "payoff_start_s", None), beat.title)
+            if story == "units" and units:
+                # --story units: every kept span grows to the whole thoughts it touches (story/budget.whole)
+                from .story.budget import whole
+                spans = whole(spans, units)
             a, b = spans[0][0], spans[-1][1]          # envelope for ordering + display
             parts = [span_text(x, y) for x, y in spans]
             text = " ".join(t for t in parts if t)
@@ -487,7 +492,20 @@ def cast(outline, chunks, words: list[dict], target_s: float,
 
     # only shed beats past the tolerance ceiling, most expendable first (see _trim_to_budget).
     # warn, don't pad, if we come in under
-    picked, dropped = _trim_to_budget(picked, target_s, tol)
+    struck: list[dict] = []
+    if story == "units" and units:
+        # whole beats, then whole aside thoughts, to land within +-10% (story/budget.fit); never inside a thought
+        from .story.budget import BAND, fit
+        picked, dropped, struck = fit(picked, target_s, units,
+                                      lambda segs: _kept_dur(words, segs, deadspace, silence_pad, voiced))
+        for p in picked:
+            p["start"], p["end"] = p["segments"][0][0], p["segments"][-1][1]
+            p["parts"] = [span_text(x, y) for x, y in p["segments"]]
+            p["text"] = " ".join(t for t in p["parts"] if t)
+            p["seams"] = _seam_log(p["segments"], span_text)
+        tol = BAND
+    else:
+        picked, dropped = _trim_to_budget(picked, target_s, tol)
 
     def total() -> float:
         return sum(_dur(p) for p in picked)
@@ -548,6 +566,8 @@ def cast(outline, chunks, words: list[dict], target_s: float,
         # re-adding these every round
         "dropped": [{"title": p["title"], "role": p["role"],
                      "dur": round(_dur(p), 2)} for p in dropped],
+        # --story units: whole aside thoughts struck from inside beats to fit the budget
+        "struck": [{**x, "t0": round(x["t0"], 2), "t1": round(x["t1"], 2)} for x in struck],
         # finished s per selected s, measured on this stream. round 0 uses the constant prior,
         # review rounds use this
         "shrink": _realized_shrink(picked),

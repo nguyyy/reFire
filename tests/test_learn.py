@@ -339,3 +339,10 @@ def test_lost_manifests_decode_proxy_names_with_the_pad_they_were_cut_with():
     p = ["C:/r/ae/proxies/p_dnxhr_sq_98.000-130.000.mov"]
     assert [(c["start"], c["end"]) for c in align.proposal_from_proxies(p)] == [(100.0, 120.0)]    # old runs: 2 s
     assert [(c["start"], c["end"]) for c in align.proposal_from_proxies(p, head=15.0)] == [(113.0, 120.0)]
+
+
+def test_effort_prices_a_delete_flat_and_an_extension_by_what_you_rewatch():
+    from refire.learn.evaluate import effort
+    assert effort([{"label": "dropped", "delta_s": -40.0}]) == effort([{"label": "dropped", "delta_s": -4.0}]) == 8.0
+    assert effort([{"label": "end_early", "delta_s": 10.0}]) == 8.0 + 15.0
+    assert effort([{"label": "start_early", "delta_s": -10.0}]) == 6.0 + 2.5

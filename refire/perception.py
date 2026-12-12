@@ -109,6 +109,7 @@ def moment_map(
     words: list[dict],
     audio_z: list[tuple[float, float]] | None = None,
     captions: dict[float, str] | None = None,
+    units: list[dict] | None = None,
 ) -> str:
     """The moment map v2: the v1 transcript map enriched with loudness marks + scene lines.
 
@@ -120,13 +121,16 @@ def moment_map(
     scenes = sorted((captions or {}).items())   # [(t, caption)]
     si = 0
     lines: list[str] = []
-    for a, b, text in _sentences(words):
+    # --story units: one line per whole thought with its length, `[546s +12s] text` (refire/story/units.py)
+    rows = ([(int(u["t0"]), u["t1"], f"+{max(1, round(u['t1'] - u['t0']))}s", u["text"]) for u in units]
+            if units is not None else [(a, b, "", t) for a, b, t in _sentences(words)])
+    for a, b, dur, text in rows:
         while si < len(scenes) and scenes[si][0] <= a:
             t, cap = scenes[si]
             lines.append(f"[{int(t)}s] [scene: {cap}]")
             si += 1
         m = _marks(loud, a, b)
-        lines.append(f"[{a}s] {m + ' ' if m else ''}{text}")
+        lines.append(f"[{a}s{' ' + dur if dur else ''}] {m + ' ' if m else ''}{text}")
     for t, cap in scenes[si:]:
         lines.append(f"[{int(t)}s] [scene: {cap}]")
     return "\n".join(lines)

@@ -55,3 +55,38 @@ cost-of-fixing can only be settled by the fresh-VOD handoff.
   (`learn/align.PAD_SINCE`). Disk: DNxHR SQ ~29 MB/s, the Dire run's 31 proxies were 37 GB at 2 s head;
   +13 s head is ~+12 GB per run like it.
 - Pool-constrained scoring: not built yet (next step, see ITERATIONS.md).
+
+## Editing effort (eval column `effort*`)
+A hand heuristic in `learn/evaluate.EFFORT`, not measured: a whole-clip delete costs a fixed ~8 s whatever
+its length, a trim 6 s + a scrub, an edge extension 8 s + 1.5x the seconds revealed (rewatch), an interior
+cut 10 s + its length. Baseline on the 4 finals: 461.8 s. Calibrate it against the stopwatch below.
+
+## Stopwatch (Nguy, minutes editing each Dire cut to postable, story/cuts only)
+
+| cut | manifest | minutes | fix_cost | effort* |
+|---|---|---|---|---|
+| units (edited first) | 2955053783-rusty-ember | | | |
+| legacy | 2955053783-mellow-viper | | | |
+
+## A/B result (Dec 12): one director outline, cast twice
+
+`rusty-ember`: director (seeing the units map) + 2 review rounds, cast `--story units`; its final outline
+saved as `outline_raw.json`. `mellow-viper`: `make --outline rusty-ember/outline_raw.json` (no director,
+no review), legacy cast. Both `--duration 10m --tol 0.10 --stack 7`.
+
+| | units (rusty-ember) | legacy (mellow-viper) |
+|---|---|---|
+| runtime | 623 s (10:23) | 515 s (8:35, under the -10% floor: legacy never pads) |
+| beats | 9 of 10 (budget dropped IT'S NOT CLEARING GECKO) | 10 of 10 |
+| clips | 27 | 35 |
+| clip seams | 19 | 27 |
+| clip seams ending mid-thought (open_exit) | **1** | 12 |
+| clip seams starting mid-thought (headless_entry) | **0** | 8 |
+| clip seams cutting inside speech | 0 | 1 |
+| all seams incl. dead-air jumps: open / headless | 38 / 28 | 41 / 28 |
+| seams per minute | 8.6 | 10.3 |
+
+Same moments except one beat: whole thoughts made the units cast ~20% longer per beat, so to land in the
+band it dropped the weakest escalation, the one the critic had just restored as the video's antagonist
+(review round 2: "the cut dropped THEN THERE'S THE GECKO, so the video now has no antagonist"). Watch for
+that hole when editing the units cut. The metrics only say where the seams fall; the stopwatch decides.

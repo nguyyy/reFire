@@ -56,3 +56,14 @@ FROM a different proposal: the fresh-VOD handoff (`--story units` on the Dire st
 Most promising next architecture change: a precision-first subtractor. Two independent signals (aside
 tag, cold reader) agree at 0.36 on drops; a third (the director's own beat role: 4 of 5 hooks dropped) and
 a learned threshold per signal from more finals could pass 50%. Learn from the Dire edit first.
+
+## 4 (Dec 12): --story units, the missing half: budget by whole thoughts + director sees thought lengths
+- `story/budget.py`: `whole` (spans to whole thoughts), `fit` (+-10%: weakest whole beats per
+  _DROP_PRIORITY, then whole aside thoughts, then beats nearest the target; never inside a thought).
+- units map: one line per thought, `[Ns +Ds]`, plus a note to budget by whole thoughts.
+- `make --outline outline_raw.json` re-casts a saved outline (no director/review): the fair A/B.
+- eval: `effort*` editing-seconds heuristic beside fix_cost.
+- Fair A/B on Dire: EVAL.md "A/B result". units 1 open exit / 0 headless clip seams vs legacy 12 / 8, at
+  623 s vs 515 s; units dropped one beat (the boss intro) to fit. Decision waits on the stopwatch.
+- Seen: the budget can drop a beat the last review round restored on purpose. Next: protect beats the
+  final review edited or added, or let fit strike asides before dropping a reviewed beat.
