@@ -210,7 +210,7 @@ def make(
     # style machinery, all identity defaults so an unstyled run is unchanged. cli fills these
     # from --style frontmatter (see styles.py)
     order: str = "chrono",      # play order: chrono | director | whiplash
-    snap: str = "sentence",     # cut points: sentence | phrase | transient
+    snap: str = "sentence",     # cut points: sentence | thought | phrase | transient
     stack: int = 0,             # montage stack cold open: N moments (0 = single teaser)
     truncate: float = 0.3,      # transient snap: seconds cut before the peak resolves
     loudnorm: bool = False,     # ffmpeg loudness norm in the rough cut

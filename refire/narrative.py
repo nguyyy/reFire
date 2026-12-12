@@ -215,9 +215,9 @@ def _snap(words, a: float, b: float, mode: str, truncate: float, closing: bool):
     """
     from .select import snap_to_phrase, snap_to_sentences, snap_to_transient
 
-    if closing or mode == "sentence":
+    if closing or mode in ("sentence", "thought"):
         return snap_to_sentences(words, a, b, max_pad=8.0 if closing else 5.0,
-                                 phrase_fallback=closing)
+                                 phrase_fallback=closing, finish_thought=mode == "thought")
     if mode == "transient":
         return snap_to_transient(words, a, b, truncate=truncate)
     return snap_to_phrase(words, a, b)

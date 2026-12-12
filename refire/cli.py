@@ -97,8 +97,10 @@ def main(argv: list[str] | None = None) -> None:
                     help="play order: chrono (default, forward in stream time), "
                          "director (the outline's own order), whiplash (maximize the "
                          "tonal mismatch between adjacent beats -- chaos into calm)")
-    mk.add_argument("--snap", choices=["sentence", "phrase", "transient"], default=None,
+    mk.add_argument("--snap", choices=["sentence", "thought", "phrase", "transient"], default=None,
                     help="where cuts land: sentence (default, never mid-sentence), "
+                         "thought (sentence, and an end with no punctuation in reach runs "
+                         "on to the next breath instead of stopping mid-thought), "
                          "phrase (natural speech pauses -- shorter shots, still never "
                          "mid-word), transient (out-point on the audio peak, cut short "
                          "by --truncate so the moment never fully resolves)")

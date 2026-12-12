@@ -1,6 +1,8 @@
 """Duration parsing, budget selection, and sentence/silence-aware clip boundaries."""
 from __future__ import annotations
 
+MAX_WORD_S = 0.7   # longest one spoken word is assumed to take (subtitles.MAX_WORD_S, same knob)
+
 
 def parse_duration(text) -> float:
     """'20m' / '90s' / '1.5h' / '20:00' / 'hh:mm:ss' / bare seconds -> seconds."""
@@ -48,7 +50,7 @@ def budget_select(scored, target_s: float, tol: float = 0.35, order: str = "chro
 
 
 def snap_to_sentences(words, start: float, end: float, max_pad: float = 5.0,
-                      phrase_fallback: bool = False):
+                      phrase_fallback: bool = False, finish_thought: bool = False):
     """Nudge a clip's [start, end] onto sentence boundaries so it never cuts mid-sentence.
 
     Pulls `start` back to the first word of its sentence and extends `end` forward to
@@ -59,6 +61,13 @@ def snap_to_sentences(words, start: float, end: float, max_pad: float = 5.0,
     when whisper dropped the terminal punctuation so no .?! lands within `max_pad`, end
     on the nearest natural pause instead -- the end of the speech run at/after `end`
     (a `speech_intervals` boundary), still capped by `max_pad`. Off => byte-identical.
+
+    `finish_thought` (`--snap thought`): the same fallback for every end, on runs with word
+    ends clamped (whisper bills a pause to the word before it and would hide the breath).
+    Without it an end with no .?! in reach stays where the director put it, mid-thought
+    ("i think we need to do, like... zibai," | cut; Dec 11: 9 of 24 ends of that run).
+    ponytail: off by default, replayed on Nguy's 4 finals it moved 12 ends he had left
+    alone (+55 s fix_cost); on when he wants thoughts finished over matching those edits.
     """
     # start of the sentence start falls in (word after the previous terminator)
     sent_start = None
@@ -78,9 +87,10 @@ def snap_to_sentences(words, start: float, end: float, max_pad: float = 5.0,
             if w["end"] - end <= max_pad:
                 new_end = w["end"]
             break
-    if new_end is None and phrase_fallback:
+    if new_end is None and (phrase_fallback or finish_thought):
         # no punctuation in reach, land on a breath (next speech run boundary)
-        for _s, e in speech_intervals(words):
+        ws = [{**w, "end": min(w["end"], w["start"] + MAX_WORD_S)} for w in words] if finish_thought else words
+        for _s, e in speech_intervals(ws):
             if e >= end and e - end <= max_pad:
                 new_end = e
                 break

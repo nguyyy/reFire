@@ -51,7 +51,7 @@ _FALSE = {"false", "no", "off", "0"}
 # would pass as a string and quietly hit the else branch, ignoring the style with no error
 _ENUMS = {
     "order": {"chrono", "director", "whiplash"},
-    "snap": {"sentence", "phrase", "transient"},
+    "snap": {"sentence", "thought", "phrase", "transient"},
     "captions": {"all", "emph"},
 }
 

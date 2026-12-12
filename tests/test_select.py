@@ -164,3 +164,18 @@ def test_transient_searches_only_the_tail_for_its_peak():
              for i in range(10)])
     _a, b = snap_to_transient(ws, 0.0, 11.0, truncate=0.3)
     assert b > 5.0                             # not dragged back to the 0.5s peak
+
+
+def test_thought_snap_finishes_the_thought_past_whisper_padding():
+    # Dire run, Dec 11: "i think we need to do, like... zibai, columbina, ... or some bullshit"
+    # then a breath whisper billed to "okay," (2.9 s long). no .?! within 5 s of the director's end.
+    def w(t, a, b):
+        return {"text": t, "start": a, "end": b}
+    ws = [w("do,", 88.1, 88.4), w("like...", 88.4, 88.9), w("zabai,", 89.9, 90.2), w("columbina,", 90.2, 90.6),
+          w("and", 90.7, 90.7), w("then", 90.7, 90.8), w("like", 90.8, 91.0), w("flynn's", 91.0, 91.5),
+          w("nefer", 91.5, 91.9), w("or", 91.9, 92.0), w("some", 92.0, 92.2), w("bullshit", 92.2, 92.6), w("okay,", 92.6, 95.4),
+          w("my", 95.7, 95.8), w("flynn", 95.8, 96.0), w("are", 96.6, 96.8), w("built", 96.8, 97.0),
+          w("right?", 99.6, 100.5)]
+    assert snap_to_sentences(ws, 85.0, 90.0)[1] == 90.0                  # default: stays mid-thought
+    end = snap_to_sentences(ws, 85.0, 90.0, finish_thought=True)[1]
+    assert 92.6 <= end < 95.4                                              # the breath after "bullshit"
