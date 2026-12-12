@@ -192,6 +192,10 @@ def main(argv: list[str] | None = None) -> None:
     mk.add_argument("--no-proxy", action="store_true",
                     help="point AE at the raw VOD instead of cutting all-intra (DNxHR LB) "
                          "clip proxies -- skips the transcode, but AE previews far slower")
+    mk.add_argument("--proxy-pad", type=float, default=None,
+                    help="seconds of head room in each clip proxy, so a start can be pulled earlier "
+                         "in the editor (default 15; was 2 before Dec 12). ~0.4 GB of DNxHR SQ per clip "
+                         "for the extra 13 s")
     mk.add_argument("--no-deadspace", action="store_true",
                     help="keep each clip's internal silence instead of jump-cutting it out")
     mk.add_argument("--silence-pad", type=float, default=0.3,
@@ -698,7 +702,7 @@ def main(argv: list[str] | None = None) -> None:
                        emotes=not args.no_emotes, sfx=not args.no_sfx,
                        deadspace=not args.no_deadspace and knobs.get("deadspace", True),
                        cards=not args.no_cards and knobs.get("cards", True),
-                       proxy=not args.no_proxy,
+                       proxy=not args.no_proxy, proxy_pad=args.proxy_pad,
                        caption_fix=not args.no_caption_fix,
                        boundary=bool(pick(args.boundary, "boundary", False)),
                        trim=bool(pick(args.trim, "trim", False)),

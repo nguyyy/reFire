@@ -247,6 +247,7 @@ def make(
     deadspace: bool = True,   # cut the silence out of each clip
     cards: bool = True,       # section title cards in the AE master
     proxy: bool = True,       # all-intra proxies for AE instead of the long-GOP VOD
+    proxy_pad: float | None = None,   # proxy head room, s (None = ae_export.PROXY_PAD); recorded in the manifest
     caption_fix: bool = True,  # one claude pass over proper nouns in captions
     boundary: bool = False,    # boundary stage (refire/boundary.py), off: raised fix_cost in eval
     trim: bool = False,        # intra-clip filler trim (refire/trim.py, local llm), off by default
@@ -585,7 +586,8 @@ def make(
                         overlays_by_clip=overlays, bgm=music,
                         motion_zoom=motion_zoom, deadspace=deadspace,
                         silence_pad=silence_pad, cards=cards, proxy=proxy,
-                        captions=captions, voiced=voiced, fade=crossfade, lcut=lcut)
+                        captions=captions, voiced=voiced, fade=crossfade, lcut=lcut,
+                        proxy_pad=proxy_pad)
     clock.lap("manifest")
     if markers:
         # flag the cut points an editor most likely has to move, so review is a jump list

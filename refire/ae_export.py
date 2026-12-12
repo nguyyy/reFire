@@ -153,7 +153,9 @@ def split_source(video, parts_dir, clips, seg_s: float = SEG_S):
 
 # AE decodes long-GOP h264 badly, every preview frame gets rebuilt from its GOP. DNxHR is
 # all-intra so previews are usually 3-10x faster
-PROXY_PAD = 2.0      # head room so a cut can still be nudged earlier in AE
+PROXY_PAD = 15.0     # head room so a start can be pulled earlier in the editor. was 2.0 until Dec 12:
+                     # his start_late fixes were capped by it (story makeover). recorded per run in the
+                     # manifest (proxy_pad_s); ~+0.4 GB of DNxHR SQ per clip over 2.0
 PROXY_TAIL = 10.0    # tail room, ends land mid-word way more than starts
                      # SQ over LB: LB measured SSIM 0.954 on an 8Mbps twitch vod and turns blocking into mush.
                      # SQ is 0.997 for ~3.2x the disk. only drop to LB if scratch space is tight
@@ -250,7 +252,7 @@ def build_manifest(video, run_dir, words, sections, words_per_line: int = 3,
                    motion_zoom: bool = True, deadspace: bool = True,
                    silence_pad: float = SILENCE_PAD, cards: bool = True,
                    proxy: bool = True, captions: str = "all", sources=None,
-                   voiced=None, fade: float = 0.0, lcut: bool = False) -> Path:
+                   voiced=None, fade: float = 0.0, lcut: bool = False, proxy_pad: float = PROXY_PAD) -> Path:
     """Write run_dir/ae/manifest.json from already-chosen sections. Returns its path.
 
     Shared by `export_ae` (legacy detect path) and `pipeline.make` (brief path).
@@ -364,12 +366,13 @@ def build_manifest(video, run_dir, words, sections, words_per_line: int = 3,
             manifest_section["card"] = False
         manifest_sections.append(manifest_section)
 
+    proxy_pad = PROXY_PAD if proxy_pad is None else float(proxy_pad)
     # each clip gets its own all-intra proxy so AE never decodes the long-GOP vod.
     # source stays for the raw vod case and old manifests
     if sources is not None:
         parts = list(sources)               # caller owns the media map and src tags
     else:
-        parts = proxy_clips(video, run_dir / "ae" / "proxies", clips) if proxy else []
+        parts = proxy_clips(video, run_dir / "ae" / "proxies", clips, pad=proxy_pad) if proxy else []
         if parts:
             for i, c in enumerate(clips):
                 c["src"] = i
@@ -386,6 +389,8 @@ def build_manifest(video, run_dir, words, sections, words_per_line: int = 3,
         "sections": manifest_sections,
         "clips": clips,
     }
+    if parts and sources is None and proxy:
+        manifest["proxy_pad_s"], manifest["proxy_tail_s"] = proxy_pad, PROXY_TAIL
     if len(parts) > 1 or sources is not None:
         manifest["sources"] = [{"path": str(p.resolve()).replace("\\", "/"),
                                 "offset": round(off, 3)} for p, off in parts]

@@ -134,9 +134,10 @@ def test_build_manifest_points_at_intra_proxies(monkeypatch, tmp_path):
 
     assert len(cuts) == 2                                   # only the used spans transcoded
     assert [c["src"] for c in data["clips"]] == [0, 1]
-    assert data["sources"][1]["offset"] == 98.0             # padded head
-    # AE subtracts the offset so clip 2 starts 2s into its proxy
-    assert data["clips"][1]["start"] - data["sources"][1]["offset"] == 2.0
+    assert data["proxy_pad_s"] == 15.0 and data["proxy_tail_s"] == 10.0     # recorded per run (Dec 12)
+    assert data["sources"][1]["offset"] == 85.0             # padded head
+    # AE subtracts the offset so clip 2 starts proxy_pad_s into its proxy
+    assert data["clips"][1]["start"] - data["sources"][1]["offset"] == data["proxy_pad_s"]
 
 
 # --- long vod splitting: AE can't reach past 3h of one file ---

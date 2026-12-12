@@ -24,6 +24,11 @@ EXAMPLES_PER_LABEL = 4
 VOICED_SINCE = time.mktime((2026, 9, 13, 0, 0, 0, 0, 0, -1))   # select.compress_silence(voiced=)
 
 
+def _new_pad() -> float:
+    from ..ae_export import PROXY_PAD
+    return PROXY_PAD
+
+
 def game_of(cache_dir, fallback: str = "") -> str:
     """Game slug from the glossary file the run left behind ('genshin-impact'), else the
     `--game` the caller gave (a cache whose glossary pass failed has no file), else
@@ -179,7 +184,10 @@ def learn_run(run_dir, project=None, projects_dir=DEFAULT_PROJECTS, vods_dir="vo
         media = [p for p in _bin_media(proj) if in_run in align.norm(p)]
         media += [i["media"] for s in proj.seqs.values() for i in s["items"]
                   if i["media"] and in_run in align.norm(i["media"])]
-        prop = align.proposal_from_proxies(media, words, voiced)
+        # a lost manifest took its proxy_pad_s with it: the build date says which pad cut the proxies.
+        # ponytail: dated by project mtime like voiced; a run made with a hand-set --proxy-pad decodes wrong
+        head = align.PROXY_PAD if Path(project).stat().st_mtime < align.PAD_SINCE else _new_pad()
+        prop = align.proposal_from_proxies(media, words, voiced, head=head)
         prop_from = ("proxy names, bin order"
                      + (" + transcript keep" if words else " (no transcript)"))
         # the build's own captions.srt survives inside the project: check against it

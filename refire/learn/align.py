@@ -23,7 +23,8 @@ from pathlib import Path
 from . import prproj
 
 PROXY_RE = re.compile(r"p_[a-z0-9_]+?_(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\.(?:mov|mp4)$", re.I)
-PROXY_PAD, PROXY_TAIL = 2.0, 10.0      # ae_export's values (unchanged since 2026-08)
+PROXY_PAD, PROXY_TAIL = 2.0, 10.0      # ae_export's values Aug - Dec 11 2026: what old proxy names decode with
+PAD_SINCE = 1797033600.0               # 2026-12-12 UTC: ae_export.PROXY_PAD 15, recorded per run (proxy_pad_s)
 WINDOW_RE = re.compile(r"@(\d+)-(\d+|end)$")
 
 
@@ -65,7 +66,7 @@ def proposal(manifest: dict) -> list[dict]:
     return out
 
 
-def proposal_from_proxies(paths, words=None, voiced=None, pad: float = 0.3) -> list[dict]:
+def proposal_from_proxies(paths, words=None, voiced=None, pad: float = 0.3, head: float = PROXY_PAD) -> list[dict]:
     """Rebuild a lost manifest's cut from the proxies a project imported.
 
     One proxy per clip, cut at [start - PROXY_PAD, end + PROXY_TAIL], so the clip itself
@@ -85,7 +86,7 @@ def proposal_from_proxies(paths, words=None, voiced=None, pad: float = 0.3) -> l
         m = PROXY_RE.search(Path(str(p).replace("\\", "/")).name)
         if m:
             a, b = float(m.group(1)), float(m.group(2))
-            spans.setdefault((round(a + PROXY_PAD if a > 0 else a, 3), round(b - PROXY_TAIL, 3)))
+            spans.setdefault((round(a + head if a > 0 else a, 3), round(b - PROXY_TAIL, 3)))
     order = list(spans)
     out = []
     for i, (a, b) in enumerate(order):

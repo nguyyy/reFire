@@ -332,3 +332,10 @@ def test_eval_replays_scores_and_compares(tmp_path, capsys):
     out = capsys.readouterr().out
     assert again["per_vod"][0]["vod"] == "A" and "baseline" in out
     assert len(list((tmp_path / "eval").glob("*.json"))) >= 1
+
+
+def test_lost_manifests_decode_proxy_names_with_the_pad_they_were_cut_with():
+    from refire.learn import align
+    p = ["C:/r/ae/proxies/p_dnxhr_sq_98.000-130.000.mov"]
+    assert [(c["start"], c["end"]) for c in align.proposal_from_proxies(p)] == [(100.0, 120.0)]    # old runs: 2 s
+    assert [(c["start"], c["end"]) for c in align.proposal_from_proxies(p, head=15.0)] == [(113.0, 120.0)]
