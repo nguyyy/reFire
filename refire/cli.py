@@ -237,6 +237,15 @@ def main(argv: list[str] | None = None) -> None:
     mk.add_argument("--progress-file", default=None,
                     help="write {pct,msg,done} JSON here for a GUI progress bar")
 
+    ch = sub.add_parser("chat", help="one editing instruction for the live cut (the panel's chat box): "
+                                     "V1 extends/cuts that ripple every track, punch-ins/booms/emotes, captions follow")
+    ch.add_argument("run_dir", help="the run dir holding ae/manifest.json (V1 dumped by the panel first)")
+    ch.add_argument("message", nargs="+", help="what to change, in plain words")
+    ch.add_argument("--claude-model", default=None, help="default claude-haiku-5-5 (quick)")
+    ch.add_argument("--director-backend", choices=["cli", "api"], default="cli")
+    ch.add_argument("--game", default="", help="learned caption fixes for new captions, e.g. 'Genshin Impact'")
+    ch.add_argument("--apply", action="store_true", help="apply ops_chat.json in Premiere (remote.py)")
+
     pu = sub.add_parser("punch", help="facecam punch-ins on the live Premiere timeline (V2)")
     pu.add_argument("run_dir", help="the run dir holding ae/manifest.json, or `bench` (score on his finished edits)")
     pu.add_argument("--timeline", default=None,
@@ -584,6 +593,14 @@ def main(argv: list[str] | None = None) -> None:
             print(remote.apply_ops(Path(args.run_dir) / "ppro" / "ops_caption.json", chunk=int(cfg["chunk"])))
         return
 
+    if args.cmd == "chat":
+        from . import editchat as chat
+        chat.run(args.run_dir, " ".join(args.message), model=args.claude_model or chat.MODEL,
+                 backend=args.director_backend, game=args.game)
+        if args.apply:
+            from .ppro import remote
+            print(remote.apply_ops(str(Path(args.run_dir) / "ppro" / "ops_chat.json"), chunk=60))
+        return
     if args.cmd == "punch":
         from . import punch
         from .styles import resolve as _resolve_style

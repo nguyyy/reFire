@@ -286,8 +286,10 @@ def ops(blocks: list[dict], tmap, cfg: dict, effect, style_effects, files: list[
 # --------------------------------------------------------------------------- run
 
 def run(run_dir, timeline=None, overrides: dict | None = None, words_per_line: int = 3, game: str = "",
-        corrections_dir="run", dry_run: bool = False, restyle: bool = False, log=print) -> dict:
-    """live timeline -> caption blocks -> one TTML per layer + ops_caption.json + caption_review.tsv."""
+        corrections_dir="run", dry_run: bool = False, restyle: bool = False, only=None, log=print) -> dict:
+    """live timeline -> caption blocks -> one TTML per layer + ops_caption.json + caption_review.tsv.
+    only: timeline spans [(a, b)] -> just the blocks starting there, as patch ops returned under "ops"
+    (the nest kept, nothing written but their TTML; `refire chat` uses it for speech an edit revealed)."""
     import csv
     import json
 
@@ -314,13 +316,15 @@ def run(run_dir, timeline=None, overrides: dict | None = None, words_per_line: i
         fixed, _ = fix_lines(raw, llm=False, game=game, corrections_dir=corrections_dir)
     blocks = [{"id": f"b{i + 1:03d}", "t_in": a, "t_out": b + cfg["tail"], "text": t, "raw": r}
               for i, ((a, b, _), t, r) in enumerate(zip(cues, fixed, raw))]
+    if only is not None:
+        blocks = [{**b, "id": "n" + b["id"]} for b in blocks if any(x - 1e-3 <= b["t_in"] < y for x, y in only)]
     blocks = layer(blocks, int(cfg["max_tracks"]))
 
     out_dir = run_dir / "ppro" / "captions"
     out_dir.mkdir(parents=True, exist_ok=True)
     files = []
     for k in range(1, max((b["track"] for b in blocks), default=0) + 1):
-        f = out_dir / f"layer_{k}.dfxp"
+        f = out_dir / f"{'patch_' if only is not None else ''}layer_{k}.dfxp"
         f.write_text(ttml([b for b in blocks if b["track"] == k], tmap, cfg), encoding="utf-8")
         files.append(str(f.resolve()).replace("\\", "/"))
     for b in blocks:
@@ -334,6 +338,13 @@ def run(run_dir, timeline=None, overrides: dict | None = None, words_per_line: i
     if scaled:
         log(f"[caption] {scaled} short block(s) got a squeezed intro/outro (anim_scaled in the review)")
 
+    if only is not None:
+        o = ops(blocks, tmap, cfg, effect, style, files, False, anchor, tpl.fonts[0] if tpl.fonts else "")
+        keep = [x for x in o["ops"] if x["op"] not in ("ensure_nest", "style_nest", "clear_nest")]
+        for x in keep:
+            if x["op"] == "after_upgrade":
+                x["keep"] = True                    # the captions already in the nest stay
+        return {"blocks": blocks, "ops": keep}
     with open(run_dir / "caption_review.tsv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t")
         w.writerow(["id", "t_in", "t_out", "text", "track", "anim_scaled", "corrected_from"])

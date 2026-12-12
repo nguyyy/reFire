@@ -51,6 +51,11 @@ ops_sauce.json); `sauce eval <run>` scores his review of it from the saved proje
 Track layout since Nov 29 (00-shared): V2 punch + zooms (zooms cut around punches), V3 emotes + splits, V4 caption
 nest; A1 video audio, A2 music, A3 booms/SFX. Nothing on V5/V6 or A4/A5.
 
+**`refire chat`** (`docs/specs/05-chat.md`, `refire/editchat.py`; `refire/chat.py` is the Twitch chat signal): the
+panel's Chat box. Claude Haiku reads the cut as lines + what each clip hides + the layers and answers with edits
+that name lines/words; Python owns the ticks (`ops_chat.json`: ripple_insert/ripple_cut over main and the caption
+nest, clip_edge, layer adds/removes); captions within 3 s of an edit are rebuilt (`caption.run(only=)`).
+
 Punch picks like Nguy since Nov 29 (`picker: spans`, 01-punch.md 5b): one whole-cut call, majority of 3 draws, sees
 his finished edits with his punch layers marked (`run/sauce/punch_examples.json`, rebuilt by `sauce mine`) and
 `game_motion` still/busy tags (he punches when the game half is still; loudness doesn't predict his punches).

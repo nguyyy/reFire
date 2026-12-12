@@ -209,6 +209,13 @@ fieldset:disabled .chk input:checked+.box{background:var(--mute);border-color:va
   font:400 12px/18px var(--mono);max-height:240px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;user-select:text;
 }
 #log:empty{display:none}
+/* chat: the editor's lines right, reFire's left, newest at the bottom */
+.chat{flex:1 1 auto;min-width:0}
+.chatlog{max-height:180px;overflow-y:auto;user-select:text}
+.chatlog:empty{display:none}
+.cm{margin:4px 0;padding:6px 10px;border-radius:10px;background:var(--card);word-break:break-word}
+.cm.me{margin-left:24px;background:var(--field);color:var(--white)}
+.cm.ai{margin-right:24px}
 
 /* ---- foot: the wordmark, cropped by the bottom edge ------------------ */
 .foot{margin:64px -16px 0;padding:0 16px;overflow:hidden}
@@ -381,6 +388,12 @@ fieldset:disabled .chk input:checked+.box{background:var(--mute);border-color:va
       <button class="btn" id="punch" type="button" data-busy="Punching" title="Facecam zooms on V2 from the current V1. Needs an adjustment layer named refire_punch_adj.">Punch-ins</button></div>
     <div class="row"><span class="k">Sauce</span>
       <button class="btn" id="sauce" type="button" data-busy="Saucing" title="Vine booms on A3 and emotes on V3 from the current V1, in Nguy's style (run `refire sauce mine` once first).">Sauce</button></div>
+    <div class="row"><label for="chatmsg">Chat</label>
+      <div class="chat">
+        <div class="chatlog" id="chatlog" aria-live="polite"></div>
+        <textarea id="chatmsg" placeholder="Let him finish the zibai sentence at 2:38" title="Enter sends. Extends or cuts V1 (every track ripples, captions near the edit rebuilt); adds or removes punch-ins, booms, emotes."></textarea>
+        <button class="btn" id="chatsend" type="button" data-busy="Editing">Send</button>
+      </div></div>
     <div class="row"><span class="k"></span>
       <label class="chk" title="One Claude call over names this stream hasn't taught reFire yet">
         <input type="checkbox" id="cap_fix" data-k="cap_fix"><i class="box"></i><span>Fix names with Claude</span></label></div>
@@ -482,6 +495,7 @@ function setManifest(p) {
     $("#recap").disabled = !manifest;
     $("#punch").disabled = !manifest;
     $("#sauce").disabled = !manifest;
+    $("#chatsend").disabled = !manifest;
     save();               // the manifest has to survive a reload -- see restore()
 }
 
@@ -929,6 +943,49 @@ function timelineThen(btn, what, next) {
     });
 }
 function punchIns() { timelineThen($("#punch"), "Punch-ins", runPunch); }
+
+// Chat (`refire chat`): dump V1, Claude Haiku decides the edit, applyOps.jsx applies ops_chat.json
+// (V1 extends/cuts ripple every track and the caption nest; captions near the edit come back from
+// the new cut). The answer is in ppro/chat_reply.json; the panel shows it under what was asked.
+function chatSay(who, text) {
+    var d = document.createElement("div"), box = $("#chatlog");
+    d.className = "cm " + who;
+    d.textContent = text;
+    box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+}
+function chatSend() {
+    var msg = String($("#chatmsg").value || "").replace(/^\s+|\s+$/g, "");
+    if (!msg || !manifest || $("#chatsend").disabled) { return; }
+    $("#chatmsg").value = "";
+    chatSay("me", msg);
+    timelineThen($("#chatsend"), "Chat", function (btn) {
+        var py = pyExe(), runDir = manifest.replace(/[\\/]ae[\\/]manifest\.json$/i, "");
+        var args = ["-m", "refire", "chat", runDir, msg];
+        var d = val("director");
+        if (d === "api" || d === "cli") { args.push("--director-backend", d); }
+        if (val("game")) { args.push("--game", val("game")); }
+        note("run", "Deciding the edit");
+        log("> " + py + " " + args.join(" "));
+        var proc;
+        try {
+            proc = cp.spawn(py, args, { cwd: val("repo") || defaultRepo(),
+                                        env: Object.assign({}, process.env, { PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" }) });
+        } catch (e) { return failed(btn, String(e)); }
+        var flush = [pipe(proc.stdout, log), pipe(proc.stderr, log)];
+        proc.on("error", function (e) { failed(btn, String(e)); });
+        proc.on("close", function (code) {
+            flush.forEach(function (f) { f(); });
+            if (code !== 0) { chatSay("ai", "That didn't work; the log below says why."); return failed(btn, "Chat failed (exit " + code + ")."); }
+            var r = {};
+            try { r = JSON.parse(fs.readFileSync(P.join(runDir, "ppro", "chat_reply.json"), "utf8")); } catch (e) { r = {}; }
+            chatSay("ai", r.reply || "(no answer)");
+            if (!r.ops) { busy(btn, false); return note("ok", "Nothing changed."); }
+            applyOps(btn, runDir + "/ppro/ops_chat.json", 60, "Applying the edit",
+                     "Edited. Undo in Premiere steps back through it.");
+        });
+    });
+}
 function sauce() {
     timelineThen($("#sauce"), "Sauce", function (btn) {
         runPunch(btn, "sauce", "Finding booms and emotes", function (runDir) {
@@ -1045,6 +1102,10 @@ $("#build").onclick = build;
 $("#recap").onclick = recaption;
 $("#punch").onclick = punchIns;
 $("#sauce").onclick = sauce;
+$("#chatsend").onclick = chatSend;
+$("#chatmsg").onkeydown = function (e) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatSend(); }
+};
 function nudge(step) {
     // round to the step so repeated clicks don't accumulate float dust in the field.
     // The value only takes effect on the next Build -- see the field's title.

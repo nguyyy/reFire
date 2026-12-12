@@ -52,6 +52,15 @@ var reFireOps = (function () {
         return clip.projectItem && item && clip.projectItem.nodeId === item.nodeId;
     }
     function trimmed(s) { return String(s).replace(/^\s+|\s+$/g, ""); }
+    function inList(xs, v) {
+        for (var i = 0; xs && i < xs.length; i++) { if (xs[i] === v) { return true; } }
+        return false;
+    }
+    // end at x ticks, media out with it (out before end, Dec 11)
+    function trimEnd(ti, x) {
+        ti.outPoint = T(Number(ti.outPoint.ticks) - (Number(ti.end.ticks) - x));
+        ti.end = T(x);
+    }
     // a media file as a project item in bin `binName`, imported the first time only
     function importOnce(path, binName) {
         var root = app.project.rootItem, bin = null, i;
@@ -352,6 +361,105 @@ var reFireOps = (function () {
             qe.project.getActiveSequence().removeEmptyVideoTracks();
             return 1;
         },
+        // ---- refire chat: ripple edits, every track of one sequence; python picked every tick.
+        // items at/after op.at move by op.delta; one spanning op.at grows on the tracks in op.grow
+        // ([video idx], [audio idx]: layers and the nest's anchor, never footage or a caption)
+        ripple_insert: function (op) {
+            var s = onSeq(op), at = Number(op.at), d = Number(op.delta), groups = [s.videoTracks, s.audioTracks], g, t, c;
+            for (g = 0; g < 2; g++) {
+                for (t = 0; t < groups[g].numTracks; t++) {
+                    var tr = groups[g][t], grow = inList(op.grow[g], t);
+                    for (c = tr.clips.numItems - 1; c >= 0; c--) {   // last first: nothing lands on a neighbour
+                        var ti = tr.clips[c], a = Number(ti.start.ticks), b = Number(ti.end.ticks);
+                        if (a >= at) { ti.move(T(d)); } else if (b > at && grow) { ti.end = T(b + d); }
+                    }
+                }
+            }
+            return 1;
+        },
+        // [op.t0, op.t1) leaves: items inside go, edges trim, later items close the gap. one spanning
+        // the whole cut splits on op.split tracks (footage: its tail placed again at t1, which brings
+        // the linked A1 tail; A1 then only trims), else it shortens. video before audio for that reason.
+        ripple_cut: function (op) {
+            var s = onSeq(op), t0 = Number(op.t0), t1 = Number(op.t1), d = t1 - t0, groups = [s.videoTracks, s.audioTracks], g, t, c;
+            for (g = 0; g < 2; g++) {
+                for (t = 0; t < groups[g].numTracks; t++) {
+                    var tr = groups[g][t], split = inList(op.split[g], t);
+                    for (c = tr.clips.numItems - 1; c >= 0; c--) {
+                        var ti = tr.clips[c], a = Number(ti.start.ticks), b = Number(ti.end.ticks);
+                        if (b <= t0 || a >= t1) { continue; }
+                        if (a >= t0 && b <= t1) { ti.remove(false, false); continue; }
+                        if (a < t0 && b > t1 && split && ti.projectItem) {
+                            var pi = ti.projectItem, inS = (Number(ti.inPoint.ticks) + (t1 - a)) / 254016000000;
+                            var outS = Number(ti.outPoint.ticks) / 254016000000;
+                            trimEnd(ti, t0);
+                            pi.setInPoint(inS, 1); pi.setInPoint(inS, 2); pi.setOutPoint(outS, 1); pi.setOutPoint(outS, 2);
+                            tr.overwriteClip(pi, T(t1));
+                            if (!itemAt(tr, t1)) { throw new Error("the tail of " + ti.name + " did not land at " + t1); }
+                        } else if (a < t0 && b > t1) {
+                            ti.end = T(b - d);
+                        } else if (a < t0) {
+                            trimEnd(ti, t0);
+                        } else {
+                            ti.inPoint = T(Number(ti.inPoint.ticks) + (t1 - a));
+                            ti.start = T(t1);
+                        }
+                    }
+                }
+            }
+            for (g = 0; g < 2; g++) {
+                for (t = 0; t < groups[g].numTracks; t++) {
+                    var tr2 = groups[g][t];
+                    for (c = 0; c < tr2.clips.numItems; c++) {          // first first: the gap is ahead
+                        if (Number(tr2.clips[c].start.ticks) >= t1) { tr2.clips[c].move(T(-d)); }
+                    }
+                }
+            }
+            return 1;
+        },
+        // a V1 item's media in/out and place (and its A1 twin), found by its start ticks.
+        // in before start, out before end: the DOM needs that order (seen live, Dec 11)
+        clip_edge: function (op) {
+            var s = onSeq(op), lists = [s.videoTracks[op.v], s.audioTracks[op.v]], n = 0;
+            for (var g = 0; g < 2; g++) {
+                var ti = itemAt(lists[g], op.at);
+                if (!ti) {
+                    if (g === 0) { throw new Error("no clip at " + op.at + " on V" + (op.v + 1)); }
+                    continue;
+                }
+                if (op["in"] !== undefined) { ti.inPoint = T(op["in"]); ti.start = T(op.start); }
+                if (op.out !== undefined) { ti.outPoint = T(op.out); ti.end = T(op.end); }
+                n++;
+            }
+            return n;
+        },
+        // every clip starting in [t0, t1) on video tracks from op.from_track up (the nest's captions)
+        clear_range: function (op) {
+            var s = onSeq(op), t0 = Number(op.t0), t1 = Number(op.t1), n = 0;
+            for (var v = op.from_track || 0; v < s.videoTracks.numTracks; v++) {
+                var tr = s.videoTracks[v];
+                for (var c = tr.clips.numItems - 1; c >= 0; c--) {
+                    var a = Number(tr.clips[c].start.ticks);
+                    if (a >= t0 && a < t1) { tr.clips[c].remove(false, false); n++; }
+                }
+            }
+            return n;
+        },
+        // a layer by its exact name (a zoom cut around punches also has <name>.1, .2 ...)
+        remove_named: function (op) {
+            var s = activate(MAIN), n = 0, lists = [[op.video || [], s.videoTracks], [op.audio || [], s.audioTracks]];
+            for (var g = 0; g < 2; g++) {
+                for (var i = 0; i < lists[g][0].length; i++) {
+                    if (lists[g][0][i] >= lists[g][1].numTracks) { continue; }
+                    var tr = lists[g][1][lists[g][0][i]];
+                    for (var c = tr.clips.numItems - 1; c >= 0; c--) {
+                        var nm = String(tr.clips[c].name);
+                        if (nm === op.name || nm.indexOf(op.name + ".") === 0) { tr.clips[c].remove(false, false); n++; }
+                    }
+                }
+            }
+            return n;
+        },
         // the font imported subtitles get: Premiere ignores a TTML's fontFamily (Dec 11)
         subtitle_font: function (op) {
             app.properties.setProperty("BE.Prefs.Captioning.SubtitlesDefaultFont", op.font, 1, true);
@@ -386,7 +494,8 @@ var reFireOps = (function () {
             if (n - 1 < op.layers) { throw new Error("Upgrade Caption to Graphic made no graphics in " + op.seq); }
             for (v = n - op.layers; v < n; v++) { got += s.videoTracks[v].clips.numItems; }
             if (got !== op.want) { throw new Error("upgrade made " + got + " graphics, expected " + op.want); }
-            for (v = n - op.layers - 1; v >= 1; v--) { clearClips(s.videoTracks[v]); }
+            // op.keep (a chat patch): the captions already there stay
+            for (v = n - op.layers - 1; v >= 1 && !op.keep; v--) { clearClips(s.videoTracks[v]); }
             qe.project.getActiveSequence().removeEmptyVideoTracks();
             return 1;
         },

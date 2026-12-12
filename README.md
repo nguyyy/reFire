@@ -447,6 +447,11 @@ tagged items, then re-creates them). track layout (nov 29):
 - **thumbnails** (`docs/specs/03-thumb.md`): `refire thumb <run>`.
 - `refire preview <run>` renders the timeline with every reFire layer to an mp4, no premiere needed.
 
+- **chat** (`docs/specs/05-chat.md`): type an edit in the panel's chat box ("let him finish the zibai
+  sentence at 2:38", "cut the loading screen bit", "boom on bullshit", "remove p03"). claude haiku
+  picks the lines and words, reFire places the exact cuts: v1 extends and cuts ripple every track and the
+  caption nest, captions near the edit are rebuilt. also `refire chat <run> "..." --apply`.
+
 after the layout moved, press **punch-ins**, then **sauce**, then **recaption**: each clears its items
 from the old tracks.
 
