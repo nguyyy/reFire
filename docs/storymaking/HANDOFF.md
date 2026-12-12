@@ -1,12 +1,13 @@
 # Handoff: the fair A/B on the Dire stream (2955053783)
 
-Two cuts of ONE director outline: same beats, same moments, same ~10:00 target (+-10%). They differ only
+Two cuts of ONE director outline: same 10 beats, same moments, same ~10:00 target
+(a guide: the story sets the length). They differ only
 in how the beats are cut:
 
 | | edit FIRST | edit second |
 |---|---|---|
 | cut | **units** (`--story units`): whole thoughts only | **legacy** (`make --outline` of the same outline) |
-| manifest | `run\2955053783\2955053783-rusty-ember\ae\manifest.json` | `run\2955053783\2955053783-mellow-viper\ae\manifest.json` |
+| manifest | `run\2955053783\2955053783-lucky-copper\ae\manifest.json` | `run\2955053783\2955053783-mellow-viper\ae\manifest.json` |
 
 Edit the units cut first: a second pass
 over the same moments goes faster, so the order favors the legacy cut, not the new one.
@@ -22,16 +23,17 @@ over the same moments goes faster, so the order favors the legacy cut, not the n
 6. Then, so reFire learns both edits:
    ```
    uv run refire learn 2955053783 --projects-dir C:\Users\huy\Desktop\premiere
-   uv run refire eval 2955053783 --manifest run\2955053783\2955053783-rusty-ember\ae\manifest.json
+   uv run refire eval 2955053783 --manifest run\2955053783\2955053783-lucky-copper\ae\manifest.json
    uv run refire eval 2955053783 --manifest run\2955053783\2955053783-mellow-viper\ae\manifest.json
    ```
    eval prints fix_cost and the effort estimate (a heuristic) next to your real minutes.
 
 ## Know before you start
 
-The units cut is 10:23 and the legacy cut 8:35 (it can't pad up to the band). The units cut dropped one
-beat to fit, IT'S NOT CLEARING GECKO, the one introducing the boss; the legacy cut has it. EVAL.md has the
-seam numbers.
+Both cuts have all 10 beats. The units cut runs 12:25, the legacy cut 8:35: whole thoughts make every beat
+longer (the story sets the length; nothing is dropped for time). So also compare minutes per finished
+minute, not just raw minutes. EVAL.md has the seam numbers. (The older units cut `rusty-ember` dropped the
+boss-intro beat under the old +-10% band: don't edit that one.)
 
 ## What decides it
 

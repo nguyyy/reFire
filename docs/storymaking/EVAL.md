@@ -65,7 +65,7 @@ cut 10 s + its length. Baseline on the 4 finals: 461.8 s. Calibrate it against t
 
 | cut | manifest | minutes | fix_cost | effort* |
 |---|---|---|---|---|
-| units (edited first) | 2955053783-rusty-ember | | | |
+| units (edited first) | 2955053783-lucky-copper | | | |
 | legacy | 2955053783-mellow-viper | | | |
 
 ## A/B result (Dec 12): one director outline, cast twice
@@ -90,3 +90,23 @@ Same moments except one beat: whole thoughts made the units cast ~20% longer per
 band it dropped the weakest escalation, the one the critic had just restored as the video's antagonist
 (review round 2: "the cut dropped THEN THERE'S THE GECKO, so the video now has no antagonist"). Watch for
 that hole when editing the units cut. The metrics only say where the seams fall; the stopwatch decides.
+
+### Re-cast with the target as a guide (Dec 12, later): `lucky-copper`
+
+Nguy: the band was too strict; the story should set the length, not a limit set before analysis. `fit`
+now never drops a beat for time; past target*(1+tol) (tol 0.35) it only sheds whole aside thoughts.
+`lucky-copper` = `make --story units --outline rusty-ember/outline_raw.json` (default tol): the same 10
+beats as mellow-viper, so this is the same-moments A/B. It replaces rusty-ember in the stopwatch table.
+
+| | units (lucky-copper) | legacy (mellow-viper) |
+|---|---|---|
+| runtime | 745 s (12:25) | 515 s (8:35) |
+| beats | 10 of 10 | 10 of 10 |
+| clip seams | 23 | 27 |
+| clip seams ending mid-thought (open_exit) | **1** | 12 |
+| clip seams starting mid-thought (headless_entry) | **0** | 8 |
+| clip seams cutting inside speech | 0 | 1 |
+| seams per minute | 8.7 | 10.3 |
+
+Whole thoughts cost +45% runtime on the same beats (no asides struck: 745 s is inside the 0.35 guide).
+Whether that length is story or slack is what the edit shows: compare minutes per finished minute too.

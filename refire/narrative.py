@@ -494,16 +494,15 @@ def cast(outline, chunks, words: list[dict], target_s: float,
     # warn, don't pad, if we come in under
     struck: list[dict] = []
     if story == "units" and units:
-        # whole beats, then whole aside thoughts, to land within +-10% (story/budget.fit); never inside a thought
-        from .story.budget import BAND, fit
+        # every beat stays, the story sets the length; far over, whole aside thoughts go (story/budget.fit)
+        from .story.budget import fit
         picked, dropped, struck = fit(picked, target_s, units,
-                                      lambda segs: _kept_dur(words, segs, deadspace, silence_pad, voiced))
+                                      lambda segs: _kept_dur(words, segs, deadspace, silence_pad, voiced), band=tol)
         for p in picked:
             p["start"], p["end"] = p["segments"][0][0], p["segments"][-1][1]
             p["parts"] = [span_text(x, y) for x, y in p["segments"]]
             p["text"] = " ".join(t for t in p["parts"] if t)
             p["seams"] = _seam_log(p["segments"], span_text)
-        tol = BAND
     else:
         picked, dropped = _trim_to_budget(picked, target_s, tol)
 

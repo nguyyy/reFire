@@ -67,3 +67,10 @@ a learned threshold per signal from more finals could pass 50%. Learn from the D
   623 s vs 515 s; units dropped one beat (the boss intro) to fit. Decision waits on the stopwatch.
 - Seen: the budget can drop a beat the last review round restored on purpose. Next: protect beats the
   final review edited or added, or let fit strike asides before dropping a reviewed beat.
+
+## 5 (Dec 12): the target is a guide, the story sets the length
+- Nguy: the +-10% band was too strict. `budget.fit` no longer drops beats for time (the director and
+  critic chose them); past target*(1+tol) (`--tol`, 0.35) it strikes whole aside thoughts only. The
+  units map note says the target is a guide. Legacy `_trim_to_budget` unchanged.
+- Re-cast the shared outline: `lucky-copper`, 10/10 beats, 745 s, 1 open exit / 0 headless clip seams
+  (legacy mellow-viper: 515 s, 12 / 8). The handoff now points at lucky-copper.

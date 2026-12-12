@@ -1,17 +1,16 @@
 """Whole-thought casting and budget for `--story units` (story makeover, step 2).
 
 `whole` grows each kept span to the thoughts it touches (a start pulled back through what it depends on,
-an end run on through what depends on it) and merges spans that then touch. `fit` lands the cut within
-+-band of the target by removing whole things only, in Nguy's order: weakest whole beats first (never
-hook/climax/button, narrative._DROP_PRIORITY), then whole aside thoughts inside beats (units.aside:
-chat, subs, the stream, bare filler), then, if still over, beats again even past the floor. Nothing is
-ever shortened inside a thought.
+an end run on through what depends on it) and merges spans that then touch. `fit` keeps every
+beat (the target is a guide, the story sets the length, Nguy 2026-12-12); a cut far over sheds whole
+aside thoughts only (units.aside: chat, subs, the stream, bare filler). Nothing is ever shortened inside
+a thought.
 """
 from __future__ import annotations
 
 from . import units as U
 
-BAND = 0.10
+BAND = 0.35             # pipeline tol: past this, asides go; beats never do
 MERGE_GAP = 2.5          # narrative.SEG_MERGE_GAP: a reply-sized hole is never a jump cut
 
 
@@ -60,23 +59,12 @@ def strike(segments, u: dict, min_piece: float = 0.5) -> list[list[float]]:
 
 def fit(picked: list[dict], target: float, us: list[dict], dur_of, band: float = BAND) -> tuple[list, list, list]:
     """-> (kept beats, dropped beats, struck asides [{beat, t0, t1, text}]). dur_of(segments) -> finished s.
-    Beats are the cast's picked rows ({role, score, segments, dur, payoff_start_s?})."""
-    ceil, floor = target * (1 + band), target * (1 - band)
+    Beats are the cast's picked rows ({role, score, segments, dur, payoff_start_s?}).
+    the story sets the length: no beat is ever dropped for time (the director and critic chose them, the
+    target is a guide). only a cut past target*(1+band) sheds whole aside thoughts, which aren't story;
+    a beat goes only when it was nothing but asides. ponytail: no hard cap, a runaway director ships long."""
     kept, dropped, struck = list(picked), [], []
-
-    def total() -> float:
-        return sum(p["dur"] for p in kept)
-
-    # 1. whole beats, most droppable first, only while the cut stays above the floor
-    while total() > ceil:
-        cands = sorted((p for p in kept if _prio(p) > 0), key=_rank, reverse=True)
-        loser = next((p for p in cands if total() - p["dur"] >= floor), None)
-        if loser is None:
-            break
-        kept.remove(loser)
-        dropped.append(loser)
-    # 2. whole aside thoughts inside beats, the most droppable beat's first, longest first
-    while total() > ceil:
+    while sum(p["dur"] for p in kept) > target * (1 + band):
         best = None
         for p in sorted(kept, key=_rank, reverse=True):
             pay = p.get("payoff_start_s")
@@ -95,13 +83,4 @@ def fit(picked: list[dict], target: float, us: list[dict], dur_of, band: float =
             continue
         p["segments"], p["dur"] = segs, dur_of(segs)
         struck.append({"beat": p.get("title", ""), "t0": u["t0"], "t1": u["t1"], "text": u["text"]})
-    # 3. still over: beats again, past the floor if it must (protected roles never): the one that lands
-    # nearest the target
-    while total() > ceil:
-        cands = [p for p in kept if _prio(p) > 0]
-        if not cands:
-            break
-        loser = min(cands, key=lambda p: (abs(total() - p["dur"] - target), [-x for x in _rank(p)]))
-        kept.remove(loser)
-        dropped.append(loser)
     return kept, dropped, struck

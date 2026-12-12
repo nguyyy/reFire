@@ -203,7 +203,7 @@ def _ensure_embeddings(chunks, run_dir):
 
 UNITS_MAP_NOTE = ("(story units: one line per whole thought; `+Ns` is its length. Every segment you pick plays"
                   " whole thoughts: it can't start or stop inside one, so it grows to the thoughts it touches."
-                  " Budget with these lengths: fewer, whole beats, not many trimmed ones.)" + chr(10))
+                  " Use these lengths to see what your beats really run to; the target is a guide, let the story set the length.)" + chr(10))
 
 
 def make(

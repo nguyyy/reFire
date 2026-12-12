@@ -46,7 +46,7 @@ def test_whole_grows_spans_to_the_thoughts_they_touch_and_merges():
     assert budget.whole([[6.0, 7.0], [21.0, 22.0]], us) == [[-0.1, 9.15], [19.9, 24.15]]
 
 
-def test_fit_drops_weak_beats_then_aside_thoughts_never_protected_roles():
+def test_fit_keeps_every_beat_and_only_sheds_whole_asides_far_over():
     from refire.story import budget
     us = [_u(0, 10.0, 14.0, "thanks for the 19 months chat"), _u(1, 15.0, 40.0, "the real bit")]
 
@@ -59,11 +59,12 @@ def test_fit_drops_weak_beats_then_aside_thoughts_never_protected_roles():
     for b in beats:
         b["dur"] = dur(b["segments"])
     kept, dropped, struck = budget.fit([dict(b) for b in beats], 60.0, us, dur)
-    assert [b["title"] for b in dropped] == ["esc2"]                  # weakest escalation, protected roles stay
-    assert struck and struck[0]["text"].startswith("thanks")          # then the aside thought, whole
-    assert 60.0 * 0.9 <= sum(b["dur"] for b in kept) <= 60.0 * 1.1
+    assert not dropped and len(kept) == 4                             # the story sets the length
+    assert struck and struck[0]["text"].startswith("thanks")          # 99s > 60*1.35: the aside, whole
     esc = next(b for b in kept if b["title"] == "esc")
-    assert esc["segments"] == [[14.1, 40.0]]          # the aside whole, the bit untouched
+    assert esc["segments"] == [[14.1, 40.0]]                          # the bit untouched
+    kept, dropped, struck = budget.fit([dict(b) for b in beats], 80.0, us, dur)
+    assert not struck and not dropped                                 # within the guide: nothing moves
 
 
 def test_units_map_lines_carry_whole_thought_lengths():
