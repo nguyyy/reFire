@@ -352,6 +352,14 @@ var reFireOps = (function () {
             qe.project.getActiveSequence().removeEmptyVideoTracks();
             return 1;
         },
+        // the font imported subtitles get: Premiere ignores a TTML's fontFamily (Dec 11)
+        subtitle_font: function (op) {
+            app.properties.setProperty("BE.Prefs.Captioning.SubtitlesDefaultFont", op.font, 1, true);
+            if (app.properties.getProperty("BE.Prefs.Captioning.SubtitlesDefaultFont") !== op.font) {
+                throw new Error("could not set Premiere's subtitle font to " + op.font);
+            }
+            return 1;
+        },
         // one caption track per file, bottom layer first; video tracks locked so the menu's
         // Select All takes only captions (S8). The imports go once their tracks exist.
         caption_tracks: function (op) {

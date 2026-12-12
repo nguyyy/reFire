@@ -139,18 +139,19 @@ def test_run_writes_ttml_caption_tracks_and_ops(tmp_path):
     assert sty == {"fontFamily": "Coolvetica", "fontSize": "55px", "color": "#FFFFFF",
                    "textOutline": "#000000 3px", "textAlign": "center"}
     o = json.loads((vod / "cut" / "ppro" / "ops_caption.json").read_text())["ops"]
-    assert [x["op"] for x in o[:6]] == ["ensure_nest", "style_nest", "clear_nest", "caption_tracks", "menu",
-                                        "after_upgrade"]
+    assert [x["op"] for x in o[:7]] == ["ensure_nest", "style_nest", "clear_nest", "subtitle_font",
+                                        "caption_tracks", "menu", "after_upgrade"]
+    assert o[3]["font"]                                       # premiere ignores the ttml's fontFamily
     assert o[0]["v"] == 3 and o[0]["tracks"] == 1 and o[0]["anchor"].endswith(".mogrt")
     fx = o[1]["effects"]
     assert [e["match"] for e in fx] == ["AE.Impact_Camera_Shake_FX", "AE.ADBE Drop Shadow", "AE.Impact_Edge_Glow_FX"]
     assert [11, {"color": [255, 255, 223, 179]}] in fx[2]["params"] and [1, 165.75] in fx[1]["params"]
     assert not any(i == 42 for i, _ in fx[0]["params"])         # _ Applied Version skipped
-    assert o[3]["files"][0].endswith("captions/layer_1.dfxp") and o[4]["do"] == "upgrade_captions"
-    assert o[5]["layers"] == 1 and o[5]["want"] == 2
-    tr, tr2 = o[6], o[7]
+    assert o[4]["files"][0].endswith("captions/layer_1.dfxp") and o[5]["do"] == "upgrade_captions"
+    assert o[6]["layers"] == 1 and o[6]["want"] == 2
+    tr, tr2 = o[7], o[8]
     assert tr["op"] == "caption_fx" and tr["seq"] == "refire_captions" and (tr["layer"], tr["index"]) == (1, 0)
-    assert tr2["index"] == 1 and tr["pos"] == [0.125, 0.9155] and tr["name"] == "refire:caption:b001"
+    assert tr2["index"] == 1 and tr["pos"] == [0.125, 0.8970] and tr["name"] == "refire:caption:b001"
     assert int(tr["start"]) % 4233600000 == 0
     assert tr["match"] == "AE.ADBE Geometry" and tr["interp"] == 0
     statics = dict((i, v) for i, v in tr["params"])

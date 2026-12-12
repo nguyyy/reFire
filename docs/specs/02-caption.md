@@ -115,7 +115,7 @@ Layers 1–4 (each becomes its own caption track, then its own graphics track ab
 1. `ensure_nest`: create `refire_captions` if missing, with the main sequence's settings (clone main and clear it, or create from a preset with no dialog; spike S5). Ensure exactly one V4 item on main referencing it, spanning the whole main sequence; extend its end if the main sequence grew.
 2. `style_nest`: only when the nest clip is newly created or `--restyle` is passed. QE-add Camera Shake, Drop Shadow, Edge Glow to the V4 nest clip in that order; set every named param from `ccStyle.prfpset`.
 3. `clear_nest`: remove every track item inside `refire_captions` except the anchor on V1, then the empty video tracks.
-4. `caption_tracks`: import `ppro/captions/layer_<k>.dfxp` (one TTML per layer, bottom first; font, size, color, outline and centering from the `caption:` keys) into a temp bin, `createCaptionTrack` each, delete the bin, lock the nest's video tracks (spike S8).
+4. `subtitle_font` then `caption_tracks`: set Premiere's subtitle default font (`BE.Prefs.Captioning.SubtitlesDefaultFont`, via `app.properties`) to the caption MOGRT's font as installed (e.g. `CoolveticaRg-Regular`): imported subtitles take that default and ignore the TTML's `fontFamily` (Dec 11, every name tried, Impact included; S8's Coolvetica came from that machine's default). Then import `ppro/captions/layer_<k>.dfxp` (one TTML per layer, bottom first; size, color, outline and centering from the `caption:` keys) into a temp bin, `createCaptionTrack` each, delete the bin, lock the nest's video tracks (spike S8).
 5. `menu`: the applier stops; `refire/ppro/menu.py` focuses the nest's timeline, Select All, Graphics and Titles > Upgrade Caption to Graphic (decision R6), then focuses main again. The applier resumes.
 6. `after_upgrade`: unlock; the top `layers` video tracks must hold exactly one graphic per block; graphics from caption tracks the nest inherited from main are removed.
 7. Per block: `caption_fx` on its graphic (the block's index on its layer's track): text Position = `text_pos`, then QE-add Transform (static params from the preset; Use Composition's Shutter Angle **off**; Shutter Angle 360; Opacity and Position keys from step 2).
@@ -148,7 +148,7 @@ Paths are repo-relative by default and resolved to absolute paths before they go
 | `nest_track` | 5 |
 | `chunk` | 60 |
 | `font`, `font_size`, `color`, `outline` | `Coolvetica`, 55, `#FFFFFF`, `#000000 3px` (the MOGRT's look, as TTML style) |
-| `text_pos` | [0.125, 0.9155] (S8: the MOGRT's text box) |
+| `text_pos` | [0.125, 0.8970] (S8: the MOGRT's text box at 0.9155, raised 20 px, Nguy Dec 11) |
 
 ## Acceptance criteria
 

@@ -22,9 +22,10 @@ DEFAULTS = {
     "nest_track": 4, "chunk": 60,      # Nov 29 layout: V2 punch, V3 emotes, V4 captions
     # the caption MOGRT's look as TTML (S8: CoolveticaRg-Regular 55, stroke 3, centered in a
     # 1440 box). Premiere drops TTML regions, so every graphic lands at (0.05, 0.05) and gets
-    # text_pos: the MOGRT's box measured on screen, its glyphs within 2 px.
+    # text_pos: the MOGRT's box measured on screen (y 0.9155), raised 20 px (Nguy, Dec 11).
+    # the font itself comes from Premiere's subtitle default, not the TTML (subtitle_font op)
     "font": "Coolvetica", "font_size": 55, "color": "#FFFFFF", "outline": "#000000 3px",
-    "text_pos": [0.125, 0.9155],
+    "text_pos": [0.125, 0.8970],
 }
 NEST = "refire_captions"
 SRC_BIN = "refire_caption_files"       # the imported TTML items, deleted once their tracks exist
@@ -256,7 +257,7 @@ def ttml(blocks: list[dict], tmap, cfg: dict) -> str:
 
 
 def ops(blocks: list[dict], tmap, cfg: dict, effect, style_effects, files: list[str], restyle: bool = False,
-        anchor: str = "") -> dict:
+        anchor: str = "", font: str = "") -> dict:
     """nest + ccStyle, caption tracks from `files` (one per layer, bottom first), the menu's
     upgrade, then per block: text position + keyed Transform on its graphic. Upgrade puts layer
     k's graphics on the k-th of the top `layers` video tracks; `index` is the block's place on it."""
@@ -266,7 +267,10 @@ def ops(blocks: list[dict], tmap, cfg: dict, effect, style_effects, files: list[
            {"op": "style_nest", "nest": NEST, "v": v_nest, "effects": style_ops(style_effects)},
            {"op": "clear_nest", "nest": NEST}]
     if blocks:
-        out += [{"op": "caption_tracks", "seq": NEST, "files": files, "bin": SRC_BIN},
+        # imported subtitles take Premiere's default subtitle font and ignore the TTML's fontFamily
+        # (Dec 11: LucidaConsole on this pc, every name tried). ponytail: the pref stays set to ours
+        out += [{"op": "subtitle_font", "font": font or cfg["font"]},
+                {"op": "caption_tracks", "seq": NEST, "files": files, "bin": SRC_BIN},
                 {"op": "menu", "do": "upgrade_captions", "seq": NEST},
                 {"op": "after_upgrade", "seq": NEST, "layers": layers, "want": len(blocks)}]
     statics, seen = transform_statics(effect, cfg), {}
@@ -339,7 +343,8 @@ def run(run_dir, timeline=None, overrides: dict | None = None, words_per_line: i
     if not dry_run:
         (run_dir / "ppro").mkdir(exist_ok=True)
         (run_dir / "ppro" / "ops_caption.json").write_text(
-            json.dumps(ops(blocks, tmap, cfg, effect, style, files, restyle, anchor), indent=1), encoding="utf-8")
+            json.dumps(ops(blocks, tmap, cfg, effect, style, files, restyle, anchor,
+                           tpl.fonts[0] if tpl.fonts else ""), indent=1), encoding="utf-8")
     log(f"[caption] {len(blocks)} blocks on {max((b['track'] for b in blocks), default=0)} track(s), "
         f"easing {cfg['easing']}")
     return {"blocks": blocks}

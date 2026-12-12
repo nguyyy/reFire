@@ -125,6 +125,10 @@ filling one clip at a time). Premiere 26.3.0, `makeovertest.prproj`, throwaway s
   and region-level `textAlign` are ignored, and every TTML graphic lands at text Position
   (0.05, 0.05) in a 1440 px box. Coolvetica 55 / outline 3 px renders the same glyph box as the
   caption MOGRT (x 822-1096 for "compare me" on both).
+- **Font (Dec 11, other pc)**: wrong. `fontFamily` is ignored; subtitles get Premiere's
+  `BE.Prefs.Captioning.SubtitlesDefaultFont` (LucidaConsole here: Coolvetica, CoolveticaRg-Regular,
+  Impact, Arial, generic families all rendered the same monospace). The spike pc's default must have been
+  Coolvetica. `app.properties.setProperty` on that key takes effect at once: caption op `subtitle_font`.
 - **Position**: the MOGRT's text box is (0.125, 0.65), bottom-aligned; the TTML box is
   top-aligned. Text component Position = (0.125, 0.9155) puts the TTML glyphs on the MOGRT's
   (top edge equal, bottom within 2 px). Text Anchor Point is in frame units (0.5 moved the text
