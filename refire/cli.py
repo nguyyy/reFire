@@ -192,6 +192,10 @@ def main(argv: list[str] | None = None) -> None:
     mk.add_argument("--no-proxy", action="store_true",
                     help="point AE at the raw VOD instead of cutting all-intra (DNxHR LB) "
                          "clip proxies -- skips the transcode, but AE previews far slower")
+    mk.add_argument("--story", choices=["default", "units"], default="default",
+                    help="units: every clip edge on a whole thought (starts pulled back through the setup "
+                         "they need, ends run on through what follows from them). Off by default: on the "
+                         "learned edits it moved edges you had left alone (docs/storymaking/ITERATIONS.md)")
     mk.add_argument("--proxy-pad", type=float, default=None,
                     help="seconds of head room in each clip proxy, so a start can be pulled earlier "
                          "in the editor (default 15; was 2 before Dec 12). ~0.4 GB of DNxHR SQ per clip "
@@ -419,6 +423,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="what the video is about (default: the director picks the "
                          "stream's strongest story)")
     au.add_argument("--cache-dir", default="vods", help="VOD download cache directory")
+    au.add_argument("--story", choices=["default", "units"], default="default", help="as in make")
     au.add_argument("--run-root", default="run", help="reFire run folder (default run)")
 
     ev = sub.add_parser("eval",
@@ -466,7 +471,7 @@ def main(argv: list[str] | None = None) -> None:
 
         auto_run(args.vod_id, duration=parse_duration(args.duration) if args.duration else None,
                  brief=args.brief, cache_dir=args.cache_dir, run_root=args.run_root,
-                 progress=aprog)
+                 progress=aprog, story=args.story)
         return
 
     if args.cmd == "learn":
@@ -702,7 +707,7 @@ def main(argv: list[str] | None = None) -> None:
                        emotes=not args.no_emotes, sfx=not args.no_sfx,
                        deadspace=not args.no_deadspace and knobs.get("deadspace", True),
                        cards=not args.no_cards and knobs.get("cards", True),
-                       proxy=not args.no_proxy, proxy_pad=args.proxy_pad,
+                       proxy=not args.no_proxy, proxy_pad=args.proxy_pad, story=args.story,
                        caption_fix=not args.no_caption_fix,
                        boundary=bool(pick(args.boundary, "boundary", False)),
                        trim=bool(pick(args.trim, "trim", False)),

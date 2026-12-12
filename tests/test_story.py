@@ -26,3 +26,11 @@ def test_seam_flags_read_the_thought_on_either_side_of_a_cut():
             {"i": 1, "keep": [[8.4, 9.4]], "section": "B"}, {"i": 2, "keep": [[2.0, 2.6]], "section": "Cold Open"}]
     m = seams.metrics(prop, WORDS)
     assert m["seams"] == 2 and m["open_exits"] >= 1 and m["seams_per_min"] > 0
+
+
+def test_closure_moves_an_edge_onto_the_whole_thought_and_cold_opens_stay():
+    from refire.story import assemble
+    us = units.segment(WORDS)
+    prop = [{"i": 0, "start": 2.3, "end": 2.95, "section": "A"}, {"i": 1, "start": 2.3, "end": 2.95, "section": "Cold Open"}]
+    out, ch = assemble.resnap(prop, us, "closure", [(-1e9, 1e9)])
+    assert ch == {0} and out[0]["start"] < 0.1 and out[0]["end"] > 9.0 and out[1]["start"] == 2.3

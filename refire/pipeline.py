@@ -253,6 +253,7 @@ def make(
     trim: bool = False,        # intra-clip filler trim (refire/trim.py, local llm), off by default
     lessons: bool = False,     # past finished edits as few-shot pairs in director + critic
     critics: bool = False,     # structured continuity/payoff/filler/dropoff critics (claude)
+    story: str = "default",    # "units": clip edges on whole thoughts (refire/story; off, see docs/storymaking)
     critic_effort: str = "low",   # those critics' effort -- they edit spans, they don't plan
     crossfade: float = 0.015,  # de-pop fade at every cut (rough render + AE), 0 = hard cuts
     lcut: bool = False,        # rough render: a shouted line's audio runs under the next shot
@@ -568,6 +569,24 @@ def make(
                                effort=critic_effort, trace=out_dir / "trace")
         print(f"[critics] {clog['rounds']}")
         clock.lap("critics")
+
+    if story == "units":
+        # every clip edge on a thought edge: starts pulled back through what they depend on, ends run on
+        # through what depends on them (refire/story/assemble.py, mode closure). teasers untouched
+        from .story import assemble, units as story_units
+        us = story_units.load(run_dir, words)
+        n = 0
+        for sec in sections:
+            if sec.get("title") == "Cold Open":
+                continue
+            for c in sec["clips"]:
+                (got,), ch = assemble.resnap([{"i": 0, "start": c["start"], "end": c["end"]}], us, "closure",
+                                             [(-1e9, 1e9)])
+                if ch:
+                    c["start"], c["end"] = got["start"], got["end"]
+                    c.pop("keep", None)
+                    n += 1
+        print(f"[story] units: {n} clip(s) moved onto thought edges")
 
     report(0.90, "selecting clips")
     flat_clips = [clip for sec in sections for clip in sec["clips"]]

@@ -61,6 +61,11 @@ his finished edits with his punch layers marked (`run/sauce/punch_examples.json`
 `game_motion` still/busy tags (he punches when the game half is still; loudness doesn't predict his punches).
 `refire punch bench` scores it on his own finals into `run/sauce/bench/punch.md`; writes `<run>-his-final/` dirs.
 
+**Story makeover** (branch `story-makeover`, `docs/storymaking/`, `STORY_MAKEOVER_REPORT.md`): `refire/story/`
+units.py (deterministic thought units + deps, cached `run/<vod>/units.json`), seams.py (seam metrics + validation),
+assemble.py (pool-constrained re-assembly bench), coldread.py (cold-reader critic). `make/auto --story units` puts
+clip edges on whole thoughts (off: raised fix_cost on the 4 finals). Proxies carry 15 s head (`proxy_pad_s`).
+
 `refire auto <vod>` (`auto.py`) = `make` with every input picked: Twitch title/game from
 the chat download, no brief (stream-driven director), duration = median runtime of the
 learned finals, measured stage defaults, base edit (no emotes/sfx/music/cards/zoom),

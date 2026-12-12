@@ -13,6 +13,7 @@ Cached per VOD next to transcript.json (units.json), keyed by the transcript's s
 from __future__ import annotations
 
 import json
+import re as _re
 from pathlib import Path
 
 from .seams import CONNECTIVES, MAX_WORD_S, REFERENTS, _terminal, _w
@@ -93,3 +94,17 @@ def ends_at(units: list[dict], i: int, max_fwd: float = 20.0) -> int:
     while j + 1 < len(units) and units[j + 1].get("dep") == j and units[j + 1]["t1"] - units[i]["t1"] <= max_fwd:
         j += 1
     return j
+
+
+# a thought aimed at the stream, not the story: chat, subs, the video itself (story makeover it. 2,
+# Nguy's drops and lead-in trims were mostly these: "Thanks for 19 months. Yo, okay.", "Chat, shall we...")
+ASIDE = _re.compile(r"\bchat\b|\bthanks? (?:you )?for\b|\bmonths?\b|\bsub(?:s|bed|scri\w*)?\b|\bgifted\b|\bbits\b|"
+                    r"\braid\w*\b|\bfollow\w*\b|\bdonat\w*\b|\bdiscord\b|\bstream\w*\b|\bvideo\b|\brecord\w*\b|"
+                    r"\bvod\b|\byoutube\b|\bwelcome\b|\bhello\b|\bhey guys\b|\bbe right back\b|\bbrb\b", _re.I)
+FILLER = {"okay", "ok", "anyways", "anyway", "uh", "um", "yo", "alright", "all", "right", "so", "yeah", "well", "like"}
+
+
+def aside(u: dict) -> bool:
+    """stream-facing talk, or a unit of nothing but filler ("okay. anyways, uh,")."""
+    toks = [_w(t) for t in u["text"].split()]
+    return bool(ASIDE.search(u["text"])) or (0 < len(toks) <= 4 and all(t in FILLER for t in toks if t))

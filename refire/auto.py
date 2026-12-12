@@ -216,7 +216,7 @@ def summary_md(vod_id, info: dict, pl: dict, out_dir: Path, check: dict,
 
 
 def run(vod_id, duration: float | None = None, brief: str | None = None,
-        cache_dir="vods", run_root="run", progress=None) -> Path:
+        cache_dir="vods", run_root="run", progress=None, story: str = "default") -> Path:
     """VOD number -> final.mp4 + summary.md + auto.json. Returns the video path."""
     from .ingest import ensure_vod
     from .pipeline import make
@@ -228,7 +228,7 @@ def run(vod_id, duration: float | None = None, brief: str | None = None,
     print(f"[auto] {title!r} | {info.get('game') or '?'} | "
           f"target {pl['kwargs']['duration_s']:.0f}s ({pl['why']['duration_s']}) | "
           f"{pl['kwargs']['encoder']}")
-    mp = make(vod_id, cache_dir=cache_dir, progress=progress, **pl["kwargs"])
+    mp = make(vod_id, cache_dir=cache_dir, progress=progress, story=story, **pl["kwargs"])
     out_dir = Path(mp).parent.parent                 # <run>/ae/manifest.json
     mp4 = out_dir / OUT_NAME
     if mp4.exists():
