@@ -46,15 +46,17 @@ sentence or topic starts; to finish a thought pick that word, not the first hidd
   boom (on the line's last word unless word is given)
 - {"do": "add_emote", "line": L, "asset": "<name from the emote list>", "word": "<optional>"}
 - {"do": "remove", "id": "p03"}: remove a punch-in, boom or emote by id
+- {"do": "fix_caption", "word": "<the misheard words as they read in the lines>", "to": "<what was
+  really said>"}: the captions spell it right from now on (every line with it, and future videos)
 
 Rules: use only ids and hidden words you were given. Keep edits minimal: do exactly what was asked.
 "let him finish the sentence" = extend_end through the hidden words that finish it. If the request is
-unclear or impossible (reorder, change a word, music), make no edits and say why in reply. Reply in
+unclear or impossible (reorder, music), make no edits and say why in reply. Reply in
 one or two short sentences, saying what you changed."""
 
 
 class Edit(BaseModel):
-    do: Literal["extend_end", "extend_start", "cut", "add_punch", "add_boom", "add_emote", "remove"]
+    do: Literal["extend_end", "extend_start", "cut", "add_punch", "add_boom", "add_emote", "remove", "fix_caption"]
     clip: int | None = None
     word: str | None = None
     seconds: float | None = None
@@ -63,6 +65,7 @@ class Edit(BaseModel):
     line: int | None = None
     asset: str | None = None
     id: str | None = None
+    to: str | None = None
 
 
 class Out(BaseModel):
@@ -104,6 +107,12 @@ def load(run_dir: Path) -> dict:
     mp = run_dir / "ae" / "manifest.json"
     tmap = TimelineMap.load(mp)
     if not tmap.ours():
+        # the panel dumps V1 next to whatever manifest it has loaded: name the run the footage is from
+        tl = mp.parent / "timeline.tsv"
+        for other in sorted(run_dir.parent.glob("*/ae/manifest.json")):
+            if other != mp and tl.exists() and TimelineMap.load(other, tl).ours():
+                raise ValueError(f"V1 plays {other.parent.parent.name}, not {run_dir.name}: "
+                                 f"load {other} in the panel")
         raise ValueError("no reFire footage on V1 -- dump the timeline from the panel first")
     vod = _run_dir(mp)
     words = sorted(json.loads((vod / "transcript.json").read_text(encoding="utf-8")), key=lambda w: w["start"])
@@ -251,6 +260,15 @@ def resolve(st: dict, edits: list[Edit]) -> tuple[list[dict], list[dict], list[s
                 layers.append({"kind": e.do[4:], "line": p, "asset": e.asset})
         elif e.do == "remove":
             layers.append({"kind": "remove", "id": (e.id or "").strip()})
+        elif e.do == "fix_caption":
+            want = [_norm(x) for x in (e.word or "").split() if _norm(x)]
+            hits = [p for p in lines if want and any([_norm(w["text"]) for w in p["words"][i:i + len(want)]] == want
+                                                     for i in range(len(p["words"])))]
+            if not hits or not (e.to or "").strip():
+                bad.append(f"no line says {e.word!r}")
+                continue
+            layers.append({"kind": "recaption", "wrong": " ".join(want), "right": e.to.strip(),
+                           "spans": [(p["t0"], p["t1"]) for p in hits]})
     v1.sort(key=lambda x: x.get("at", x.get("t0")))
     for x, y in zip(v1, v1[1:]):                      # overlapping edits can't both be exact
         if x["kind"] == "cut" and y.get("at", y.get("t0")) < x["t1"]:
@@ -389,6 +407,8 @@ def layer_ops(st: dict, layers: list[dict], v1: list[dict], tmap_after, log=prin
                  "reason": "chat", "source": ref.get("source", 0), "merged_from": [], "snapped_to_cut": []}
             pj["punches"].append(p)
             out += [o for o in punch.ops([p], tmap_after, pcfg)["ops"] if o["op"] != "clear_track"]
+        elif x["kind"] == "recaption":                 # captions, not a layer: run() re-captions those lines
+            continue
         else:
             prof = json.loads((place.mine.OUT / "style_profile.json").read_text(encoding="utf-8"))
             ln = x["line"]
@@ -417,9 +437,9 @@ def layer_ops(st: dict, layers: list[dict], v1: list[dict], tmap_after, log=prin
     return out, notes
 
 
-def windows(v1: list[dict]) -> list[tuple[float, float]]:
-    """caption windows around every edit point, in the cut after the edits, merged."""
-    raw = []
+def windows(v1: list[dict], extra=()) -> list[tuple[float, float]]:
+    """caption windows around every edit point (+ extra spans), in the cut after the edits, merged."""
+    raw = list(extra)
     for x in v1:
         if x["kind"] == "insert":
             a = shift(x["at"], v1, skip=x)
@@ -480,6 +500,15 @@ def run(run_dir, message: str, model: str = MODEL, backend: str = "cli", ask=Non
     ops += more
     notes += n2
     revealed = windows(v1)
+    fixes = [x for x in layers if x["kind"] == "recaption"]
+    if fixes and not game:
+        notes.append("fixing a caption needs the game set in the panel")
+    elif fixes:
+        # learned like any caption correction (corrections_<game>.json), then those lines re-captioned
+        from .caption_fix import save_corrections
+        save_corrections("run", game, {x["wrong"]: x["right"] for x in fixes})
+        spans = [(max(0.0, shift(a, v1) - 1.0), shift(b, v1) + 0.5) for x in fixes for a, b in x["spans"]]
+        revealed = windows(v1, extra=spans)
     if revealed:
         # the captions near each edit point come back from the new cut: a block cut in half, or
         # speech an extension revealed, reads right again; the rest of the nest only rippled

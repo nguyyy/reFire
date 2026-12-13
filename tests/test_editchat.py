@@ -88,3 +88,11 @@ def test_lines_split_where_v1_jumps_in_the_source():
     ws = [{**w("some", 4.0, 4.4), "span": 0}, {**w("bullshit", 4.5, 4.9), "span": 0}, {**w("you're", 5.1, 5.4), "span": 1}]
     got = chat.split_at_cuts([{"t0": 4.0, "t1": 5.4, "words": ws, "text": "some bullshit you're"}], tm)
     assert [g["text"] for g in got] == ["some bullshit", "you're"]
+
+
+def test_fix_caption_finds_every_line_saying_it_and_reports_what_no_line_says():
+    st = state()
+    _, layers, bad = chat.resolve(st, [chat.Edit(do="fix_caption", word="It's loading,", to="it's lagging"),
+                                       chat.Edit(do="fix_caption", word="dairy day", to="dire day")])
+    assert layers == [{"kind": "recaption", "wrong": "it's loading", "right": "it's lagging", "spans": [(4.0, 6.0)]}]
+    assert bad == ["no line says 'dairy day'"]

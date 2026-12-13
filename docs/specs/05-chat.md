@@ -14,7 +14,8 @@ the layers. Model (his pick): Claude Haiku (`claude-haiku-5-5`) through the CLI,
    (`ppro/chat.jsonl`).
 3. Haiku answers `{reply, edits[]}`. Edits name lines, clips and words, never times:
    `extend_end` / `extend_start` (clip + the last/first hidden word to keep, or seconds), `cut` (lines),
-   `add_punch` (lines), `add_boom` / `add_emote` (line + optional word to land on), `remove` (layer id).
+   `add_punch` (lines), `add_boom` / `add_emote` (line + optional word to land on), `remove` (layer id), `fix_caption` (misheard words -> what was said: saved to `corrections_<game>.json`, every
+   line saying it re-captioned; Dec 12, "its not dairy day its dire day").
 4. Python decides every tick (`ops_chat.json`); anything it can't place is reported in the reply,
    never guessed.
 5. The panel applies `ops_chat.json` with `applyOps.jsx` and shows the reply.
