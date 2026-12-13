@@ -479,10 +479,13 @@ def run(run_dir, message: str, model: str = MODEL, backend: str = "cli", ask=Non
         content = [{"type": "text", "text": user}]
         got = None
         if backend == "cli":
-            try:
-                got = director._complete_cli(model, SYSTEM, content, Out, tag="chat", effort="low", live=False)
-            except (RuntimeError, OSError) as e:
-                director._api_fallback("chat", e)
+            for attempt in (1, 2):                   # haiku now and then answers off-schema; asking again is free
+                try:
+                    got = director._complete_cli(model, SYSTEM, content, Out, tag="chat", effort="low", live=False)
+                    break
+                except (RuntimeError, OSError) as e:
+                    if attempt == 2:
+                        director._api_fallback("chat", e)
         if got is None:
             import anthropic
             got = director._complete(anthropic.Anthropic(), model, SYSTEM, content, Out, tag="chat", effort="low")
